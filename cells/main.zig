@@ -33,9 +33,8 @@ var config_arena_state: std.heap.ArenaAllocator = .init(std.heap.wasm_allocator)
 var config: Config = undefined;
 var service_did: []const u8 = undefined;
 
-/// the largest time_us the cell has committed; events at or before it are
-/// already in the database.
 var committed: ?i64 = null;
+var observed: ?i64 = null;
 
 const StrongRef = struct { uri: []const u8 };
 
@@ -72,6 +71,7 @@ fn start(raw_config: []const u8) !void {
     var key_buf: [64]u8 = undefined;
     const saved = try zeldi.get(try feed.cursorKey(&key_buf, cursor_key));
     committed = if (saved) |v| try std.fmt.parseInt(i64, v, 10) else null;
+    observed = committed;
     try zeldi.subscribe(.{ .url = try jetstreamUrl(config.jetstreams[0], committed) });
     zeldi.logf("subscribed to {s} from cursor {?d}", .{ post_collection, committed });
 }
@@ -91,9 +91,9 @@ var connects: usize = 0;
 /// sends the cell back to the first host.
 export fn on_connect() u64 {
     zeldi.resetArena();
-    var cursor = committed;
+    var cursor = observed;
     if (connects > 0) {
-        if (committed != null and committed != cursor_at_last_connect) {
+        if (observed != null and observed != cursor_at_last_connect) {
             jetstream_index = 0;
         } else {
             jetstream_index = (jetstream_index + 1) % config.jetstreams.len;
@@ -101,7 +101,7 @@ export fn on_connect() u64 {
         }
     }
     connects += 1;
-    cursor_at_last_connect = committed;
+    cursor_at_last_connect = observed;
     const url = jetstreamUrl(config.jetstreams[jetstream_index], cursor) catch return 0;
     zeldi.logf("connecting to {s}", .{url});
     return zeldi.output(url);
@@ -146,17 +146,24 @@ fn ingest(chunk: []const u8, last: bool) !void {
 
     if (!last) return;
     if (window.cursor) |c| {
+        if (!feed.checkpoint(committed, c, window.added != 0 or window.deleted != 0)) {
+            observed = c;
+            return;
+        }
         var key_buf: [64]u8 = undefined;
         try zeldi.put(try feed.cursorKey(&key_buf, cursor_key), try std.fmt.allocPrint(zeldi.arena, "{d}", .{c}));
     }
     try zeldi.commit();
-    if (window.cursor) |c| committed = c;
+    if (window.cursor) |c| {
+        committed = c;
+        observed = c;
+    }
     if (window.added > 0) zeldi.logf("batch: {d} matched, {d} deletes, cursor {?d}", .{ window.added, window.deleted, window.cursor });
 }
 
 fn ingestLine(scratch: std.mem.Allocator, line: []const u8) !void {
     const ev = std.json.parseFromSliceLeaky(Event, scratch, line, .{ .ignore_unknown_fields = true }) catch return;
-    if (committed) |c| if (ev.time_us <= c) return;
+    if (observed) |c| if (ev.time_us <= c) return;
     window.cursor = @max(window.cursor orelse ev.time_us, ev.time_us);
     const commit = ev.commit orelse return;
     if (!std.mem.eql(u8, ev.kind, "commit") or !std.mem.eql(u8, commit.collection, post_collection)) return;
