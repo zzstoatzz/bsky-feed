@@ -66,12 +66,13 @@ pub fn parsePostKey(key: []const u8) error{MalformedKey}!Cursor {
 }
 
 pub fn checkpoint(saved: ?i64, next: i64, changed: bool) bool {
-    return changed or saved == null or next -| saved.? >= 60_000_000;
+    return changed or saved == null or next -| saved.? >= 180_000_000;
 }
 
-test "the first cursor, every mutation and a minute of filtered traffic are durable" {
+test "the first cursor, every mutation and three minutes of filtered traffic are durable" {
     try std.testing.expect(checkpoint(null, 5, false));
     try std.testing.expect(!checkpoint(5, 6, false));
     try std.testing.expect(checkpoint(5, 6, true));
-    try std.testing.expect(checkpoint(5, 60000005, false));
+    try std.testing.expect(!checkpoint(5, 180000004, false));
+    try std.testing.expect(checkpoint(5, 180000005, false));
 }
