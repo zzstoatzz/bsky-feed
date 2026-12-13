@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
     const zeldi = b.dependency("zeldi", .{ .target = target, .optimize = .ReleaseSafe });
     b.installArtifact(zeldi.artifact("zeldi"));
 
-    const spongebob = zeldi_build.addCell(b, zeldi, "spongebob", b.path("cells/main.zig"));
+    const spongebob = buildFeed(b, zeldi);
     const front = zeldi_build.addCell(b, zeldi, "feeds-front", b.path("cells/front.zig"));
     const cells_step = b.step("cells", "build the cells");
     for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front } }) |cell| {
@@ -38,4 +38,27 @@ pub fn build(b: *std.Build) void {
     run_e2e.addFileArg(front);
     test_step.dependOn(&run_e2e.step);
     b.step("e2e", "boot zeldi with the feeds on the jetstream fixture").dependOn(&run_e2e.step);
+}
+fn buildFeed(b: *std.Build, zeldi: *std.Build.Dependency) std.Build.LazyPath {
+    const cell = b.addExecutable(.{
+        .name = "spongebob",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("cells/main.zig"),
+            .target = b.resolveTargetQuery(.{
+                .cpu_arch = .wasm32,
+                .os_tag = .freestanding,
+                .cpu_model = .{ .explicit = &std.Target.wasm.cpu.mvp },
+                .cpu_features_add = std.Target.wasm.featureSet(&.{ .bulk_memory, .sign_ext, .mutable_globals, .nontrapping_fptoint }),
+            }),
+            .optimize = .ReleaseFast,
+            .strip = true,
+            .imports = &.{.{ .name = "zeldi", .module = zeldi.module("zeldi") }},
+        }),
+    });
+    cell.entry = .disabled;
+    cell.rdynamic = true;
+    cell.stack_size = 64 * 1024;
+    const stamp = b.addRunArtifact(zeldi.artifact("stamp"));
+    stamp.addFileArg(cell.getEmittedBin());
+    return stamp.addOutputFileArg("spongebob.wasm");
 }
