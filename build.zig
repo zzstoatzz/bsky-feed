@@ -10,15 +10,17 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(zeldi.artifact("zeldi"));
 
     const spongebob = buildFeed(b, zeldi);
+    const porch = zeldi_build.addCell(b, zeldi, "porch", b.path("cells/porch.zig"));
     const front = zeldi_build.addCell(b, zeldi, "feeds-front", b.path("cells/front.zig"));
     const cells_step = b.step("cells", "build the cells");
-    for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front } }) |cell| {
+    for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front }, .{ "porch", porch } }) |cell| {
         const install = b.addInstallFileWithDir(cell[1], .{ .custom = "cells" }, b.fmt("{s}.wasm", .{cell[0]}));
         cells_step.dependOn(&install.step);
         b.getInstallStep().dependOn(&install.step);
     }
 
     const test_step = b.step("test", "run the unit tests and the e2e test");
+    test_step.dependOn(cells_step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("cells/tests.zig"),
         .target = target,

@@ -1,6 +1,6 @@
 # bsky-feed
 
-my bluesky feeds, served as cells on [zeldi](https://tangled.org/zzstoatzz.io/zeldi): the spongebob feed (alternating-case posts from jetstream), behind one feed generator. this repo began as a python feed generator built on [MarshalX's template](https://github.com/MarshalX/bluesky-feed-generator); that version is in the history.
+my bluesky feeds, served as cells on [zeldi](https://tangled.org/zzstoatzz.io/zeldi): the spongebob feed (alternating-case posts from jetstream) and [Porch](docs/feeds.md#porch) (quieter posts from my follows), behind one feed generator. this repo began as a python feed generator built on [MarshalX's template](https://github.com/MarshalX/bluesky-feed-generator); that version is in the history.
 
 **live:** [feed.zzstoatzz.io](https://feed.zzstoatzz.io)
 

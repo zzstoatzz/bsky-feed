@@ -16,6 +16,10 @@
               {
                 "uri": "at://did:plc:xbtmt2zjwlrfegqvch7fboei/app.bsky.feed.generator/n8",
                 "cell": "feed:spongebob"
+              },
+              {
+                "uri": "at://did:plc:xbtmt2zjwlrfegqvch7fboei/app.bsky.feed.generator/porch",
+                "cell": "feed:porch"
               }
             ]
           }
@@ -35,6 +39,14 @@
               "at://did:plc:xbtmt2zjwlrfegqvch7fboei/app.bsky.feed.generator/n8"
             ]
           }
+        },
+        {
+          "name": "feed:porch",
+          "wasm": "zig-out/cells/porch.wasm",
+          "egress": [
+            "https://porch-feed.n8-3e9.workers.dev"
+          ],
+          "config": {}
         }
       ],
       "routes": [
