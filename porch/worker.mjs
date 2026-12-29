@@ -238,7 +238,7 @@ async function deliver(env) {
     method: "POST",
     headers: { "x-porch-signature": hex },
     body,
-    redirect: "error",
+    redirect: "manual",
   });
   if (!res.ok || (await res.text()) !== "ok")
     throw Error("delivery " + res.status);

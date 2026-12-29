@@ -150,6 +150,7 @@ test("scheduled replay to signed delivery, including duplicate deliveries", asyn
     globalThis.fetch = async (url, opts) => {
       if (url === "https://feed.zzstoatzz.io/porch/ingest") {
         assert.equal(opts.method, "POST");
+        assert.equal(opts.redirect, "manual");
         assert.ok(
           verify(
             null,
