@@ -1,3 +1,4 @@
+import { generateKeyPairSync, verify } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -105,7 +106,7 @@ test("hard stop survives failure and concurrent reservations", async () => {
   }
 });
 
-test("scheduled replay to public snapshot, including duplicate deliveries", async () => {
+test("scheduled replay to signed delivery, including duplicate deliveries", async () => {
   const db = database();
   const prepare = (sql) => ({
     bind(...args) {
@@ -137,11 +138,29 @@ test("scheduled replay to public snapshot, including duplicate deliveries", asyn
     now = Date.now,
     timeout = globalThis.setTimeout;
   const stamp = 1800000000000000;
-  let deleted = false;
+  let deleted = false,
+    delivered;
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  env.PUSH_KEY = privateKey
+    .export({ type: "pkcs8", format: "der" })
+    .toString("base64");
   try {
     Date.now = () => stamp / 1000;
     globalThis.setTimeout = (fn) => timeout(fn, 1);
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, opts) => {
+      if (url === "https://feed.zzstoatzz.io/porch/ingest") {
+        assert.equal(opts.method, "POST");
+        assert.ok(
+          verify(
+            null,
+            Buffer.from(opts.body),
+            publicKey,
+            Buffer.from(opts.headers["x-porch-signature"], "hex"),
+          ),
+        );
+        delivered = JSON.parse(opts.body.split("\n")[1]);
+        return new Response("ok");
+      }
       if (url.includes("getFollows"))
         return Response.json({ follows: [{ did }] });
       assert.match(
@@ -173,19 +192,20 @@ test("scheduled replay to public snapshot, including duplicate deliveries", asyn
       };
       return { webSocket: socket };
     };
-    const snapshot = async () =>
-      (
-        await worker.fetch(new Request("https://example.org/snapshot"), env)
-      ).json();
+    assert.equal(
+      (await worker.fetch(new Request("https://example.org/snapshot"), env))
+        .status,
+      404,
+    );
     await worker.scheduled({}, env);
     await worker.scheduled({}, env);
     assert.equal(calls, 1);
-    assert.deepEqual(await snapshot(), [
+    assert.deepEqual(delivered, [
       { post: "at://" + did + "/app.bsky.feed.post/abc", stamp },
     ]);
     deleted = true;
     await worker.scheduled({}, env);
-    assert.deepEqual(await snapshot(), []);
+    assert.deepEqual(delivered, []);
   } finally {
     globalThis.fetch = old;
     Date.now = now;

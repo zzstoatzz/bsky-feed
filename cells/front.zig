@@ -50,10 +50,13 @@ fn route(req: zeldi.Request) !u64 {
         for (config.feeds) |f| {
             if (!std.mem.eql(u8, f.uri, uri)) continue;
             const url = try std.fmt.allocPrint(zeldi.arena, "cell://{s}{s}", .{ f.cell, req.target });
-            const res = zeldi.fetch(.{ .url = url }) catch {
+            const personal = std.mem.eql(u8, f.cell, "feed:porch");
+            const headers = [_]zeldi.Header{.{ .name = "authorization", .value = req.header("authorization") orelse "" }};
+            const res = zeldi.fetch(.{ .url = url, .headers = if (personal) &headers else &.{} }) catch {
                 zeldi.logf("{s} did not answer for {s}", .{ f.cell, f.uri });
                 return zeldi.respond(502, "text/plain", "feed unavailable");
             };
+            if (personal) return zeldi.respondHeaders(res.status, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" }, .{ .name = "vary", .value = "Authorization" } }, res.body);
             return zeldi.respond(res.status, res.header("content-type") orelse "application/json", res.body);
         }
         return zeldi.respond(400, "text/plain", "Unsupported algorithm");

@@ -212,21 +212,56 @@ async function tick(env) {
   for (const row of pending.results) if (!(await classify(env, row))) break;
 }
 
+async function deliver(env) {
+  const { results } = await env.DB.prepare(
+    "SELECT uri AS post,stamp FROM posts WHERE decision='keep' AND stamp>? ORDER BY stamp DESC,uri DESC LIMIT 400",
+  )
+    .bind((Date.now() - 72 * hour) * 1000)
+    .all();
+  const body = String(Date.now()) + "\n" + JSON.stringify(results);
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(atob(env.PUSH_KEY), (c) => c.charCodeAt(0)),
+    { name: "Ed25519" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "Ed25519",
+    key,
+    new TextEncoder().encode(body),
+  );
+  const hex = Array.from(new Uint8Array(signature), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+  const res = await fetch("https://feed.zzstoatzz.io/porch/ingest", {
+    method: "POST",
+    headers: { "x-porch-signature": hex },
+    body,
+    redirect: "error",
+  });
+  if (!res.ok || (await res.text()) !== "ok")
+    throw Error("delivery " + res.status);
+}
+
 export default {
   async scheduled(controller, env) {
-    await tick(env);
+    let stage = "ingest";
+    try {
+      await tick(env);
+      stage = "delivery";
+      await deliver(env);
+      stage = "ok";
+    } catch (e) {
+      stage += " " + String(e.message).slice(0, 100);
+      throw e;
+    } finally {
+      await env.DB.prepare("INSERT OR REPLACE INTO health VALUES(1,?,?)")
+        .bind(Date.now(), stage)
+        .run();
+    }
   },
-  async fetch(request, env) {
-    if (
-      request.method !== "GET" ||
-      new URL(request.url).pathname !== "/snapshot"
-    )
-      return new Response(null, { status: 404 });
-    const { results } = await env.DB.prepare(
-      "SELECT uri AS post,stamp FROM posts WHERE decision='keep' AND stamp>? ORDER BY stamp DESC,uri DESC LIMIT 400",
-    )
-      .bind((Date.now() - 72 * hour) * 1000)
-      .all();
-    return Response.json(results, { headers: { "Cache-Control": "no-store" } });
+  fetch() {
+    return new Response(null, { status: 404 });
   },
 };

@@ -1,4 +1,4 @@
-import { name, compatibilityDate, schedule } from "./settings.mjs";
+import { name, compatibilityDate, schedule, databaseId } from "./settings.mjs";
 // Emit cf's prebuilt format without installing a JS toolchain in the Zig project.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 const root = ".cloudflare/output/v0";
@@ -13,8 +13,13 @@ writeFileSync(
   JSON.stringify({
     name,
     compatibilityDate,
-    workersDev: true,
-    env: { DB: { type: "d1", name }, AI: { type: "ai" } },
+    workersDev: false,
+    previewUrls: false,
+    env: {
+      PUSH_KEY: { type: "secret" },
+      DB: { type: "d1", id: databaseId },
+      AI: { type: "ai" },
+    },
     triggers: [{ type: "scheduled", schedule }],
     manifest: {
       type: "complete",

@@ -7,7 +7,6 @@ const Item = struct { post: []const u8, stamp: i64 };
 const Post = struct { post: []const u8 };
 
 export fn on_start(_: u32, _: u32) i32 {
-    z.setAlarm(z.now() + 100);
     return 0;
 }
 
@@ -21,23 +20,38 @@ fn parse(raw: []const u8) ![]Item {
     return rows;
 }
 
-fn refresh() !void {
-    const res = try z.fetch(.{ .url = "https://porch-feed.n8-3e9.workers.dev/snapshot" });
-    if (res.status != 200) return error.Unavailable;
-    _ = try parse(res.body);
-    if (try z.get(snapshot)) |old| if (std.mem.eql(u8, old, res.body)) return;
-    try z.put(snapshot, res.body);
-}
-
-export fn on_alarm() i32 {
-    z.resetArena();
-    z.setAlarm(z.now() + 120_000);
-    refresh() catch |err| z.logf("porch refresh: {t}", .{err});
-    return 0;
+const Ed = std.crypto.sign.Ed25519;
+fn ingest(req: z.Request) !u64 {
+    if (!std.mem.eql(u8, req.method, "POST") or req.body.len > 128 * 1024) return error.Invalid;
+    const raw = req.header("x-porch-signature") orelse return error.Invalid;
+    if (raw.len != 128) return error.Invalid;
+    var sig: [64]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&sig, raw);
+    const nl = std.mem.indexOfScalar(u8, req.body, '\n') orelse return error.Invalid;
+    const stamp = try std.fmt.parseInt(i64, req.body[0..nl], 10);
+    const now = z.now();
+    if (stamp < now - 120_000 or stamp > now + 30_000) return error.Stale;
+    var pk: [32]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&pk, "358bf6f818a5665e12745dfc7581289a712181701da30af1e95f9d0044fb62b5");
+    try Ed.Signature.fromBytes(sig).verify(req.body, try Ed.PublicKey.fromBytes(pk));
+    if (try z.get("last")) |last| if (stamp <= try std.fmt.parseInt(i64, last, 10)) return error.Stale;
+    const body = req.body[nl + 1 ..];
+    _ = try parse(body);
+    try z.put(snapshot, body);
+    try z.put("last", req.body[0..nl]);
+    return z.respond(200, "text/plain", "ok");
 }
 
 export fn on_fetch(ptr: u32, len: u32) u64 {
-    return page(z.Request.parse(z.input(ptr, len))) catch z.respond(500, "text/plain", "feed unavailable");
+    const req = z.Request.parse(z.input(ptr, len));
+    if (std.mem.eql(u8, req.path, "/porch/ingest")) return ingest(req) catch z.respond(403, "text/plain", "denied");
+    const auth = req.header("authorization") orelse "";
+    if (auth.len == 0) return denied();
+    @import("owner.zig").check(z.arena, auth, @divTrunc(z.now(), 1000)) catch return denied();
+    return page(req) catch z.respond(500, "text/plain", "feed unavailable");
+}
+fn denied() u64 {
+    return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "Porch is personal to @zzstoatzz.io." });
 }
 
 fn page(req: z.Request) !u64 {

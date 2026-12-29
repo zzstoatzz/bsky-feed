@@ -13,8 +13,11 @@ checks that on one sqlite file.
 
 ## Porch
 
-Porch serves the same chronological selection to everyone. It uses the
-public follows of zzstoatzz.io. Bluesky clients apply their own moderation.
+Porch is a personal feed for zzstoatzz.io. Only the feed listing is public.
+The cell verifies a short-lived PDS service JWT with the owner's pinned
+#atproto signing key. It checks issuer, audience, expiry and method, including
+the AppView getFeed proxy route. Key rotation requires updating owner.zig.
+Anonymous requests and other identities receive 401. Clients moderate posts.
 The Worker sees public posts only and has no Bluesky credentials.
 
 Every five minutes the Worker connects to stream.waow.tech with requireHello
@@ -26,9 +29,11 @@ delete supersedes a queued decision, even if inference is still in flight.
 
 Granite sees text only. Exclude replies, quotes, self-labeled posts, empty
 captions and text over 650 UTF-8 bytes. Only an exact keep passes. Tune
-porch/prompt.json for future posts. The public /snapshot returns up to 400
-accepted URIs and timestamps. The feed cell polls every two minutes and
-serves its last valid snapshot for up to 72 hours from each post. No public
+porch/prompt.json for future posts. The scheduled Worker signs a timestamp and up to 400
+accepted post URIs with Ed25519. It sends them to /porch/ingest on Cellar.
+There is no public Worker endpoint. Cellar verifies the signature against
+the public key in cells/porch.zig, rejects stale or repeated updates and
+serves the last good snapshot for up to 72 hours from each post. No read
 request invokes inference. Pending text stays in D1 until decided or pruned.
 
 ### Limits
@@ -48,19 +53,23 @@ Run from the repo root with Node 22.13+ and cf installed.
 
 ```sh
 zig build test
+# DB_ID is databaseId in porch/settings.mjs. Run cf resource commands
+# at the repository root. Only initialize schema on first setup.
+cf d1 query "$DB_ID" --sql "$(cat porch/schema.sql)"
 cd porch
 node --test test.mjs cell.test.mjs
 node build.mjs
 cf deploy --prebuilt --dry-run
-# first setup only, use the returned database ID for DB_ID
-cf d1 create --name porch-feed --primary-location-hint enam
-cf d1 query "$DB_ID" --sql "$(cat schema.sql)"
-cf deploy --prebuilt
+cf deploy --prebuilt --no-provision
+cd ..
+cf d1 query "$DB_ID" --sql "SELECT * FROM health"
 cf d1 query "$DB_ID" --sql "SELECT day,calls,milli FROM budget ORDER BY day DESC LIMIT 2"
 cf d1 query "$DB_ID" --sql "SELECT decision,count(*) FROM posts GROUP BY decision"
-curl -fsS https://porch-feed.n8-3e9.workers.dev/snapshot
 ```
 
-Build uses the cf prebuilt layout for CLI 1.0.0-beta.31. Check the snapshot
-before moving the Cellar pin. See deploy.md for Cellar's rollout. To pause
+Build uses the cf prebuilt layout for CLI 1.0.0-beta.31. PUSH_KEY is a
+Cloudflare secret containing the base64 PKCS8 Ed25519 private key. Keep
+preview URLs and workers.dev disabled. Rotate the matching public key on
+Cellar with the secret. After both deployments verify health reports ok
+and the authenticated skeleton returns posts. See deploy.md for Cellar's rollout. To pause
 inference, remove the scheduled trigger. Existing posts will age out.

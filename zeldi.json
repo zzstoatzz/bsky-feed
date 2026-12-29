@@ -43,13 +43,17 @@
         {
           "name": "feed:porch",
           "wasm": "zig-out/cells/porch.wasm",
-          "egress": [
-            "https://porch-feed.n8-3e9.workers.dev"
-          ],
-          "config": {}
+          "config": {},
+          "limits": {
+            "instructions": 1500000000
+          }
         }
       ],
       "routes": [
+        {
+          "prefix": "/porch/ingest",
+          "cell": "feed:porch"
+        },
         {
           "prefix": "/",
           "cell": "feed:front"
