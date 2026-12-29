@@ -39,7 +39,9 @@ request invokes inference. Pending text stays in D1 until decided or pruned.
 ### Limits
 
 Per UTC day, stop at 300 dispatches or 500 reserved neurons, whichever comes
-first. An atomic D1 write charges four neurons before each call. The budget
+first. The first batch can use 12 calls at midnight, then each five-minute
+slot releases a share of the rest. When traffic outpaces the allowance, the
+newest candidates get priority. An atomic D1 write charges four neurons before each call. The budget
 assumes Granite 4.0 H Micro pricing, a bounded prompt and three output tokens.
 When Cloudflare reports usage, release the difference down to the next
 millineuron. Unmetered or failed calls spend the whole reservation. Without

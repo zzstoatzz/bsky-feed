@@ -109,6 +109,16 @@ async function replay(cursor, dids) {
   });
 }
 
+// A busy morning should not exhaust the evening's picks. Allow one
+// immediate batch and release the rest over the UTC day. Unused room carries
+// forward to later batches within the same day, still subject to both caps.
+export function allowance(now) {
+  const slot = Math.floor((now % (24 * hour)) / 300000);
+  const release = (initial, maximum) =>
+    initial + Math.floor(((maximum - initial) * slot) / 287);
+  return [release(12, dailyCalls), release(12 * hold, dailyMilli)];
+}
+
 export async function classify(env, row) {
   const db = env.DB;
   if (Date.now() % 86400000 > 86340000) return false;
@@ -126,7 +136,10 @@ export async function classify(env, row) {
     bytes > 1500
   )
     throw Error("review Granite budget before changing prompt");
-  const ticket = await db.prepare(reserve).bind(dailyCalls, dailyMilli).first();
+  const ticket = await db
+    .prepare(reserve)
+    .bind(...allowance(Date.now()))
+    .first();
   if (!ticket) return false;
   let result;
   try {

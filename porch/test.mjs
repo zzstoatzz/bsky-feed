@@ -9,6 +9,7 @@ import worker, {
   reserve,
   dailyCalls,
   dailyMilli,
+  allowance,
   classify,
 } from "./worker.mjs";
 function database() {
@@ -89,7 +90,7 @@ test("hard stop survives failure and concurrent reservations", async () => {
   };
   const now = Date.now;
   try {
-    Date.now = () => 1000;
+    Date.now = () => 86300000;
     await Promise.all(
       [1, 2, 3].map(() => classify(env, { body: "test", uri: "x", stamp: 1 })),
     );
@@ -220,4 +221,15 @@ test("missing usage or failed requests exhaust neuron budget first", () => {
   for (let i = 0; i < 125; i++) assert.ok(charge.get(dailyCalls, dailyMilli));
   assert.equal(charge.get(dailyCalls, dailyMilli), undefined);
   assert.equal(db.prepare("SELECT milli FROM budget").get().milli, 500000);
+});
+
+test("release budget over the whole UTC day and reset at midnight", () => {
+  assert.deepEqual(allowance(0), [12, 48000]);
+  assert.deepEqual(allowance(86400000), allowance(0));
+  assert.ok(allowance(43200000)[0] < 160);
+  assert.deepEqual(allowance(86300000), [dailyCalls, dailyMilli]);
+  for (let t = 0; t < 86400000; t += 300000) {
+    const [calls, milli] = allowance(t);
+    assert.ok(calls <= dailyCalls && milli <= dailyMilli);
+  }
 });
