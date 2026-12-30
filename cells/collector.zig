@@ -124,7 +124,7 @@ fn graph(did: Str) !void {
     }
 }
 const Budget = struct { day: i64, calls: i64, milli: i64 };
-fn classify(row: *Row) !void {
+fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
     const elapsed = @mod(now, day);
@@ -138,6 +138,7 @@ fn classify(row: *Row) !void {
     b.calls += 1;
     b.milli += 4000;
     row.attempts += 1;
+    if (starter) |first| try t.number(first.key, first.left - 1);
     const key = try fmt("post/{s}", .{row.uri});
     try z.put("budget", try json(b));
     try z.put(key, try json(row.*));
@@ -163,6 +164,44 @@ fn entries() ![]const z.Entry {
     if (scan.more) return error.Capacity;
     return scan.entries;
 }
+const lookback = 15 * 60000;
+const Starter = struct { graph: Set, end: i64, key: Str, left: i64, best: ?Row = null };
+
+// Reuse the existing subscription. Simultaneous activations need only one rewind.
+// Store the rewind with the markers so a restart resumes unfinished replay.
+fn backfill(users: []Viewer) ![]Starter {
+    const now = z.now();
+    var starters: std.ArrayList(Starter) = .empty;
+    var rewind = false;
+    for (users) |user| {
+        if (user.graph.count() == 0) continue;
+        const key = try fmt("backfilled/{s}", .{user.did});
+        const slots = try fmt("starter/{s}", .{user.did});
+        var end = try t.num(key);
+        if (end == 0) {
+            end = now;
+            try t.number(key, now);
+            try t.number(slots, 2);
+            rewind = true;
+        }
+        if (end + 2 * lookback <= now) continue;
+        const left = try t.num(slots);
+        if (left > 0) try starters.append(a, .{ .graph = user.graph, .end = end * 1000, .key = slots, .left = left });
+    }
+    if (rewind or try z.get("replay") != null) {
+        if (rewind) {
+            const cursor = try t.num("cursor");
+            const earliest = (now - lookback) * 1000;
+            if (cursor == 0 or cursor > earliest) try t.number("cursor", earliest);
+        }
+        if (subscribe("".ptr, 0) != 0) {
+            try z.put("replay", "1");
+            return error.ReconnectFailed;
+        }
+        try z.del("replay");
+    }
+    return starters.items;
+}
 fn build(users: []Viewer) !void {
     var all: Set = .empty;
     var ids: std.ArrayList(Str) = .empty;
@@ -171,13 +210,8 @@ fn build(users: []Viewer) !void {
         while (it.next()) |did| if (!(try all.getOrPut(a, did.*)).found_existing) try ids.append(a, did.*);
     }
     const combined = try json(ids.items);
-    if (!eq(combined, try z.get("union") orelse "")) {
-        try z.put("union", combined);
-        if (try z.get("replay") != null) {
-            _ = subscribe("".ptr, 0);
-            try z.del("replay");
-        }
-    }
+    if (!eq(combined, try z.get("union") orelse "")) try z.put("union", combined);
+    const starters = try backfill(users);
     var kept: std.ArrayList(Row) = .empty;
     var candidate: ?Row = null;
     for (try entries()) |entry| {
@@ -187,7 +221,12 @@ fn build(users: []Viewer) !void {
             continue;
         }
         if (r.decision == .keep) try kept.append(a, r);
-        if (r.decision == .pending and r.attempts < 3 and (candidate == null or r.stamp > candidate.?.stamp)) candidate = r;
+        if (r.decision != .pending or r.attempts >= 3) continue;
+        if (candidate == null or r.stamp > candidate.?.stamp) candidate = r;
+        for (starters) |*first| {
+            if (r.stamp >= first.end or r.stamp < first.end - lookback * 1000 or !first.graph.contains(r.did)) continue;
+            if (first.best == null or r.stamp > first.best.?.stamp) first.best = r;
+        }
     }
     if (try z.get("dirty") != null) {
         for (users) |user| {
@@ -198,7 +237,14 @@ fn build(users: []Viewer) !void {
         }
         try z.del("dirty");
     }
-    if (candidate) |*r| try classify(r);
+    // Let the replay catch up with edits and deletes before spending a slot.
+    if (starters.len > 0 and try t.num("cursor") < (z.now() - 60000) * 1000) return;
+    var priority: ?*Starter = null;
+    for (starters) |*first| {
+        if (first.best != null and (priority == null or first.left > priority.?.left)) priority = first;
+    }
+    if (priority) |first| return classify(&first.best.?, first);
+    if (candidate) |*r| try classify(r, null);
 }
 pub fn alarm() !i64 {
     const now = z.now();

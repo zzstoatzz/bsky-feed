@@ -40,7 +40,7 @@
 <rect x="30" y="531" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
 <text x="47" y="563" class="head">stream.waow.tech</text>
 <text x="47" y="595" class="">Public posts via Jetstream</text>
-<text x="47" y="622" class="small">One live subscription</text>
+<text x="47" y="622" class="small">15-minute replay on first use</text>
 <path class="route" d="M350 588H430"/>
 <rect x="30" y="661" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
 <text x="47" y="693" class="head">Cloudflare Workers AI</text>
@@ -61,14 +61,14 @@
 <text x="455" y="360" class="small">Stop serving if the roster is over 12 minutes old.</text>
 <rect x="435" y="401" width="512" height="114" rx="12" class="private"/>
 <text x="455" y="433" class="cap rust">PER MEMBER · FOLLOWS</text>
-<text x="455" y="465" class="">Keep a separate list for each active member.</text>
-<text x="455" y="492" class="">Exclude accounts with labels.</text>
+<text x="455" y="465" class="">Build a follow list on first use.</text>
+<text x="455" y="492" class="">Exclude labeled accounts. Refresh hourly.</text>
 <rect x="435" y="531" width="512" height="244" rx="12" class="shared"/>
 <text x="455" y="564" class="cap">SHARED · POST FILTER</text>
 <text x="455" y="603" class="">Collect posts from anyone on those lists.</text>
 <text x="455" y="630" class="">Drop replies, quotes and self-labeled posts.</text>
-<text x="455" y="679" class="">Reserve budget before sending text to Granite.</text>
-<text x="455" y="706" class="">Reuse the decision across all members.</text>
+<text x="455" y="679" class="">Prioritize up to two posts per new member.</text>
+<text x="455" y="706" class="">Reserve budget and reuse each decision.</text>
 <text x="455" y="749" class="small">Daily limits · 300 calls and 500 neurons</text>
 <rect x="435" y="791" width="512" height="114" rx="12" class="private"/>
 <text x="455" y="823" class="cap rust">PER MEMBER · PAGE AND PRIVATE VOTES</text>

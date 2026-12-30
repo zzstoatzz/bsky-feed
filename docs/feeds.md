@@ -47,6 +47,18 @@ per alarm. This supplies outgoing follows and author labels. Constellation
 indexes backlinks in the opposite direction. Only a completed refresh
 replaces the previous graph. Labeled authors are excluded.
 
+Once a member’s first nonempty graph is ready, Porch rewinds the shared
+Jetstream subscription by 15 minutes. Existing members get this once on
+rollout. Simultaneous activations share one replay. Hourly refreshes and
+reopening the feed do not trigger it. A saved cursor further behind still
+takes precedence, within the normal one-hour recovery limit.
+
+For 30 minutes, up to two dispatches per newly activated member give
+priority to pending posts from their follows in that 15-minute window.
+These use the existing budget and pacing. Previously classified posts
+reuse their decisions. Replay is best effort and guarantees no minimum
+number of keeps.
+
 Zeldi holds one post subscription to stream.waow.tech. The cell filters
 against the union of active graphs, retaining the latest event per URI.
 It checkpoints the stream cursor and overlaps replay by ten seconds,
@@ -87,7 +99,7 @@ do not automatically change the model, suppress an author or spend neurons.
 Per UTC day, stop at 300 dispatches or 500 reserved neurons, whichever comes
 first. The first 12 calls are available at midnight, then each five-minute
 slot releases a share of the rest. When traffic outpaces the allowance, the
-newest candidates get priority. The cell commits a four-neuron reservation to Zeldi before each call. The budget
+newest candidates get priority outside the initial backfill allowance. The cell commits a four-neuron reservation to Zeldi before each call. The budget
 assumes Granite 4.0 H Micro pricing, a bounded prompt and three output tokens.
 When Cloudflare reports usage, release the difference down to the next
 millineuron. Unmetered or failed calls spend the whole reservation. Without

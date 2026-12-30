@@ -63,7 +63,8 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   kv.set("inference", Buffer.from("test"));
   const bytes = () => Buffer.from(cell.memory.buffer),
     str = (p, n) => bytes().toString("utf8", p, p + n);
-  let calls = 0,
+  let reconnects = 0,
+    calls = 0,
     committed = 0,
     fail = false;
   const reply = Buffer.from('200\n\n{"decision":"keep","milli":650}');
@@ -72,7 +73,9 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
       now: () => BigInt(now),
       log() {},
       set_alarm() {},
-      subscribe() {
+      subscribe(_, length) {
+        assert.equal(length, 0);
+        reconnects++;
         return 0;
       },
       kv_get(p, n, o, c) {
@@ -123,11 +126,12 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
     operation = "create",
     record = { text: "a quiet morning" },
     author = did,
+    ageMs = 0,
   ) => {
     const buf = Buffer.from(
       JSON.stringify({
         did: author,
-        time_us: now * 1000,
+        time_us: (now - ageMs) * 1000,
         kind: "commit",
         commit: { collection: "app.bsky.feed.post", rkey, operation, record },
       }) + "\n",
@@ -139,6 +143,13 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   const tick = () => {
     assert.equal(cell.on_alarm(), 0);
   };
+  put("cursor", now * 1000);
+  tick();
+  const rewind = (now - 15 * 60000) * 1000;
+  assert.equal(get("cursor"), rewind);
+  assert.equal(reconnects, 1); // two initial graphs, one subscription
+  const out = cell.on_connect();
+  assert.ok(str(Number(out >> 32n), Number(out & 0xffffffffn)).endsWith("&cursor=" + (rewind - 10000000)));
   event("foreign", "create", { text: "no" }, b);
   for (const [i, r] of [
     { reply: {} },
@@ -202,4 +213,39 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   assert.deepEqual(posts(owner), [common, onlyA]);
   assert.deepEqual(posts(b), [common, onlyB]);
   assert.equal(calls, 2);
+
+  // A newly activated graph gets two slots under the existing budget.
+  // Restarting from an older checkpoint must never move the cursor forward.
+  now = day * 86400000 + 80000000;
+  put("roster-time", now);
+  put("cursor", (now - 20 * 60000) * 1000);
+  put("budget", { day, calls, milli: 4650 });
+  kv.delete("backfilled/" + b);
+  put("starter/" + owner, 0);
+  kv.delete("post/at://" + did + "/app.bsky.feed.post/two");
+  fail = false;
+  tick();
+  assert.equal(reconnects, 2);
+  assert.equal(get("cursor"), (now - 20 * 60000) * 1000);
+  for (const age of [3, 2, 1]) {
+    event("prior" + age, "create", { text: "before activation" }, owner, (age + 1) * 60000);
+  }
+  tick();
+  assert.equal(calls, 2); // still catching up
+  event("fresh");
+  put("budget", { day, calls: 300, milli: 4650 });
+  tick();
+  assert.equal(get("starter/" + b), 2);
+  put("budget", { day, calls, milli: 4650 });
+  const decision = (author, key) => get("post/at://" + author + "/app.bsky.feed.post/" + key).decision;
+  tick();
+  assert.equal(decision(owner, "prior1"), "keep");
+  tick();
+  assert.equal(decision(owner, "prior2"), "keep");
+  assert.equal(get("starter/" + b), 0);
+  tick();
+  assert.equal(decision(did, "fresh"), "keep");
+  assert.equal(decision(owner, "prior3"), "pending");
+  assert.equal(reconnects, 2);
+  assert.equal(calls, 5);
 });
