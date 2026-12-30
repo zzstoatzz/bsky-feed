@@ -72,6 +72,6 @@
 <text x="455" y="749" class="small">Daily limits · 300 calls and 1,000 neurons</text>
 <rect x="435" y="791" width="512" height="114" rx="12" class="private"/>
 <text x="455" y="823" class="cap rust">PER MEMBER · PAGE AND PRIVATE VOTES</text>
-<text x="455" y="855" class="">Show only approved posts from people they follow.</text>
-<text x="455" y="882" class="">“Show less” hides a post only for that member.</text>
+<text x="455" y="855" class="">Kept posts from follows · private “Show less”</text>
+<text x="455" y="882" class="">At the daily limit, show a notice above the posts.</text>
 </svg>

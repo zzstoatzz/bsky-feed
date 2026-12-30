@@ -94,6 +94,24 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
     JSON.stringify([...rows, { post: post + "private", stamp: now * 1000 - 1 }]),
   );
   kv.set("page/" + other, JSON.stringify(rows));
+  const today = Math.floor(now / 86400000);
+  const budget = (calls, milli, day = today) =>
+    kv.set("budget", JSON.stringify({ day, calls, milli }));
+  const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u2tf3w522u";
+  budget(300, 0);
+  assert.match(page(stranger.token(read)), /^401/);
+  const first = req("GET /xrpc/" + read + "?limit=1\nauthorization: " + b.token(read) + "\n\n");
+  assert.ok(first.includes(notice));
+  assert.ok(!first.includes(post));
+  const cursor = first.match(/"cursor":"([^"]+)"/)[1];
+  const next = req("GET /xrpc/" + read + "?limit=1&cursor=" + cursor + "\nauthorization: " + b.token(read) + "\n\n");
+  assert.ok(next.includes(post) && !next.includes(notice));
+  budget(1, 980001);
+  assert.ok(page(b.token(read)).includes(notice));
+  budget(1, 980000);
+  assert.ok(!page(b.token(read)).includes(notice));
+  budget(300, 1000000, today - 1);
+  assert.ok(!page(b.token(read)).includes(notice));
   const less = (token) =>
     req(
       "POST /xrpc/" +

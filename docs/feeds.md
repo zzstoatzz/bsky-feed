@@ -110,6 +110,15 @@ full reservation, allowing at most 50 calls without metering. Recheck the
 reservation when changing models, prices or prompt limits. Other applications
 share the account’s free allocation.
 
+When 300 calls have been dispatched or less than one full reservation
+remains for the UTC day, the first page starts with a [public status
+post](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u2tf3w522u).
+This is the only exception to the follows filter. Porch reuses the same
+URI, excludes it from classification and leaves the rest of the page
+available. A pacing delay never triggers it. The next UTC day clears it
+even before the first classification. The client must be able to display
+that post. The status account needs no access to Porch.
+
 ### Operate
 
 Run from the repository root. Cellar builds the Zig cells. Deploy the

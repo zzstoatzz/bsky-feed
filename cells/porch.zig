@@ -122,9 +122,16 @@ fn page(req: z.Request, did: Str) !u64 {
     var posts: [feed.max_limit]Post = undefined;
     var n: usize = 0;
     var last: i64 = 0;
+    // A maximal timestamp also lets limit=1 continue with the first real post.
+    if (cursor == .start and try collector.exhausted()) {
+        posts[0] = .{ .post = collector.notice };
+        last = std.math.maxInt(i64);
+        n = 1;
+    }
     const earliest = cutoff();
     for (rows) |row| {
         if (row.stamp < earliest) break;
+        if (std.mem.eql(u8, row.post, collector.notice)) continue;
         switch (cursor) {
             .eof => break,
             .start => {},

@@ -65,6 +65,7 @@ fn event(line: Str, allowed: Set) !void {
     const c = e.commit orelse return;
     if (!eq(c.collection, "app.bsky.feed.post") or c.rkey.len == 0 or c.rkey.len > 512 or std.mem.indexOfNone(u8, c.rkey, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._:~") != null) return;
     const uri = try fmt("at://{s}/app.bsky.feed.post/{s}", .{ e.did, c.rkey });
+    if (eq(uri, notice)) return;
     const k = try fmt("post/{s}", .{uri});
     if (try z.get(k)) |old| if ((try decode(Row, old)).stamp >= e.time_us) return;
     var row = Row{ .uri = uri, .did = e.did, .stamp = e.time_us, .decision = .removed };
@@ -135,6 +136,11 @@ const Budget = struct { day: i64, calls: i64, milli: i64 };
 const reservation = 20_000;
 const daily_milli = 1_000_000;
 const daily_calls = 300;
+pub const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u2tf3w522u";
+pub fn exhausted() !bool {
+    const b = try decode(Budget, try z.get("budget") orelse return false);
+    return b.day == @divFloor(z.now(), day) and (b.calls >= daily_calls or b.milli + reservation > daily_milli);
+}
 fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
@@ -239,7 +245,7 @@ fn build(users: []Viewer) !void {
     var candidate: ?Row = null;
     for (try entries("post/", "post0")) |entry| {
         const r = try decode(Row, entry.value);
-        if (!all.contains(r.did) or r.stamp < (z.now() - if (r.decision == .pending or r.decision == .removed) @as(i64, day) else 3 * day) * 1000) {
+        if (eq(r.uri, notice) or !all.contains(r.did) or r.stamp < (z.now() - if (r.decision == .pending or r.decision == .removed) @as(i64, day) else 3 * day) * 1000) {
             try z.del(entry.key);
             continue;
         }
