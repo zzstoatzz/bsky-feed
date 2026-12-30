@@ -1,5 +1,5 @@
 //! The native client mixes passive telemetry with explicit preferences.
-//! Only retain the last explicit choice for a post in Porch's current snapshot.
+//! Only retain the last explicit choice for a post in rosy's current snapshot.
 const std = @import("std");
 const Str = []const u8;
 pub const method = "app.bsky.feed.sendInteractions";
@@ -57,7 +57,7 @@ test "ignore telemetry and foreign or expired posts, last explicit choice wins" 
     try std.testing.expectError(error.WrongFeed, collect(a, "{\"feed\":\"other\",\"interactions\":[]}", &rows, 3));
 }
 
-test "a batch without a feed must identify Porch on each item" {
+test "a batch without a feed must identify rosy on each item" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();

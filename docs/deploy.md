@@ -2,8 +2,8 @@
 
 [Cellar](https://tangled.org/zzstoatzz.io/cellar) runs the `feeds` tenant on
 one Fly machine alongside other Zeldi apps. To ship cell changes, update
-Cellar’s pin for this repository and deploy Cellar. The [Porch inference
-Worker](#porch) deploys separately.
+Cellar’s pin for this repository and deploy Cellar. The [rosy inference
+Worker](#rosy) deploys separately.
 
 cellar's zeldi runs with `--live`, so the cells hold the only jetstream
 connection, and their stores sync to R2, so a new machine starts from them.
@@ -24,7 +24,7 @@ connection, and their stores sync to R2, so a new machine starts from them.
 
 ## secrets
 
-public feeds need no account credentials. [Porch](feeds.md#porch) verifies
+public feeds need no account credentials. [rosy](feeds.md#rosy) verifies
 signed requests locally. its private cell store also holds a rotating read-only
 group grant and a Gemma bearer token. treat cell journals and their backups
 as secrets. only the inference token is shared with the Gemma Worker.
@@ -40,7 +40,7 @@ bucket token cellar's zeldi syncs cell stores to R2 with. account passwords
 never go there.
 
 **publishing credentials, per account, off the machine.** use an app password locally to publish or update an `app.bsky.feed.generator`
-record or to authorize Porch setup and renewal.
+record or to authorize rosy setup and renewal.
 each account gets its own app password, made for that purpose, so revoking one
 touches one account. they live in the sops store
 (`~/tangled.org/zzstoatzz.io/secrets/prod.yaml`) under that account's
@@ -68,17 +68,19 @@ feeds that personalize by viewer verify the requester's service-auth jwt
 against the signing key in that viewer's did document. those are public keys,
 so that needs no secret either.
 
-## Porch
+## rosy
 
 ### Deploy the inference Worker
 
 Run the tests from the repository root. Deploy the Worker when the
-[handler](../porch/worker.mjs) or [prompt](../porch/prompt.json) changes.
-The Worker still uses the name `porch-granite` for its Gemma endpoint.
+[handler](../rosy/worker.mjs) or [prompt](../rosy/prompt.json) changes.
+The `porch` feed record, `feed:porch` cell store, feedback context,
+service routes and `porch-granite` Worker retain their original identifiers
+to preserve saved feeds, votes, grants and existing clients.
 
 ```sh
 zig build test
-cd porch
+cd rosy
 bun install --frozen-lockfile
 node --test test.mjs cell.test.mjs
 node build.mjs
@@ -95,21 +97,21 @@ cf deploy --prebuilt --no-provision
 - **Renewal** — Leave `INFERENCE_TOKEN` unset. Renewal replaces only the
   read-only group grant and preserves the daily budget.
 
-In either case, run `node connect.mjs` from `porch/` with the publisher’s
+In either case, run `node connect.mjs` from `rosy/` with the publisher’s
 app password in `PASSWORD`. Open the loopback URL as group admin. Keep the
 request and private store out of logs. On key rotation, update the publisher
-key in [porch.zig](../cells/porch.zig) or the group KEM key in
+key in [rosy.zig](../cells/rosy.zig) or the group KEM key in
 [trusted.zig](../cells/trusted.zig).
 
 ### Troubleshoot
 
 - **Reads or votes unavailable** — Check the last successful membership
-  refresh. Porch stops serving after 12 minutes without verification.
+  refresh. rosy stops serving after 12 minutes without verification.
   The roster currently supports one page of 50 PLC accounts with
   secp256k1 signing keys.
 - **Feed stopped advancing** — Check the Jetstream cursor and daily budget.
-  Outages over an hour can leave gaps. Porch releases capacity every five
-  minutes. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u2tf3w522u)
+  Outages over an hour can leave gaps. rosy releases capacity every five
+  minutes. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u3esixc224)
   appears only when the daily call limit is reached or another reservation
   won’t fit. Earlier posts remain available. Limits reset at midnight UTC.
 - **Unexpected usage** — The cell reserves 20 neurons per call and releases

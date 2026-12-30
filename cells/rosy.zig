@@ -22,7 +22,7 @@ const Post = struct { post: []const u8, feedContext: Str = feedback.context };
 export fn on_alarm() i32 {
     z.resetArena();
     const delay = collector.alarm() catch |err| {
-        z.logf("Porch alarm: {t}", .{err});
+        z.logf("rosy alarm: {t}", .{err});
         z.put("fault", @errorName(err)) catch {};
         @import("trusted.zig").number("fault-time", z.now()) catch {};
         z.setAlarm(z.now() + 15000);
@@ -33,7 +33,7 @@ export fn on_alarm() i32 {
 }
 export fn on_events(ptr: u32, len: u32, flags: u32) i32 {
     collector.events(z.input(ptr, len), flags & z.events_last != 0) catch |err| {
-        z.logf("Porch stream: {t}", .{err});
+        z.logf("rosy stream: {t}", .{err});
         return -1;
     };
     return 0;
@@ -74,7 +74,7 @@ export fn on_fetch(ptr: u32, len: u32) u64 {
     const auth = req.header("authorization") orelse "";
     if (auth.len == 0) return denied();
     const writing = std.mem.eql(u8, req.path, feedback.path);
-    const members = roster() catch return z.respondJson(503, .{ .@"error" = "Unavailable", .message = "Porch couldn’t check group membership. Please try again in a few minutes." });
+    const members = roster() catch return z.respondJson(503, .{ .@"error" = "Unavailable", .message = "rosy couldn’t check group membership. Please try again in a few minutes." });
     if (std.mem.eql(u8, req.path, "/porch/review")) {
         const who = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), .review, members) catch return denied();
         if (!std.mem.eql(u8, who, authn.owner)) return denied();
@@ -85,7 +85,7 @@ export fn on_fetch(ptr: u32, len: u32) u64 {
     return page(req, did) catch z.respond(500, "text/plain", "feed unavailable");
 }
 fn denied() u64 {
-    return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "Porch is invite-only. Switch to an account that belongs to trusted.groups.waow.tech." });
+    return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "rosy is invite-only. Switch to an account that belongs to trusted.groups.waow.tech." });
 }
 
 fn choiceKey(did: Str, post: Str) !Str {

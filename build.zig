@@ -10,10 +10,10 @@ pub fn build(b: *std.Build) void {
     b.installArtifact(zeldi.artifact("zeldi"));
 
     const spongebob = buildFeed(b, zeldi, "spongebob", "cells/main.zig");
-    const porch = buildFeed(b, zeldi, "porch", "cells/porch.zig");
+    const rosy = buildFeed(b, zeldi, "rosy", "cells/rosy.zig");
     const front = zeldi_build.addCell(b, zeldi, "feeds-front", b.path("cells/front.zig"));
     const cells_step = b.step("cells", "build the cells");
-    for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front }, .{ "porch", porch } }) |cell| {
+    for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front }, .{ "rosy", rosy } }) |cell| {
         const install = b.addInstallFileWithDir(cell[1], .{ .custom = "cells" }, b.fmt("{s}.wasm", .{cell[0]}));
         cells_step.dependOn(&install.step);
         b.getInstallStep().dependOn(&install.step);
@@ -57,13 +57,13 @@ fn buildFeed(b: *std.Build, zeldi: *std.Build.Dependency, name: []const u8, sour
             .imports = &.{.{ .name = "zeldi", .module = zeldi.module("zeldi") }},
         }),
     });
-    if (std.mem.eql(u8, name, "porch")) {
+    if (std.mem.eql(u8, name, "rosy")) {
         const zat = b.dependency("zat", .{ .target = cell.root_module.resolved_target.?, .optimize = .ReleaseFast });
         cell.root_module.addImport("zat", zat.module("zat"));
     }
     cell.entry = .disabled;
     cell.rdynamic = true;
-    cell.stack_size = if (std.mem.eql(u8, name, "porch")) 256 * 1024 else 64 * 1024;
+    cell.stack_size = if (std.mem.eql(u8, name, "rosy")) 256 * 1024 else 64 * 1024;
     const stamp = b.addRunArtifact(zeldi.artifact("stamp"));
     stamp.addFileArg(cell.getEmittedBin());
     return stamp.addOutputFileArg(b.fmt("{s}.wasm", .{name}));

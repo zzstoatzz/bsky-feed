@@ -65,7 +65,7 @@ const server = createServer(async (req, res) => {
     const { session } = await oauth.callback(url.searchParams);
     if (session.did !== group || !sessions.has(group)) throw Error("wrong group");
     await renew(sessions.get(group));
-    res.end("Porch connected. You can close this tab.");
+    res.end("rosy connected. You can close this tab.");
     console.log("Connected");
     server.close(() => process.exit(0));
   } catch (e) {

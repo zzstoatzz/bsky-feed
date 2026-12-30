@@ -136,7 +136,7 @@ const Budget = struct { day: i64, calls: i64, milli: i64 };
 const reservation = 20_000;
 const daily_milli = 1_000_000;
 const daily_calls = 300;
-pub const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u2tf3w522u";
+pub const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
 pub fn exhausted() !bool {
     const b = try decode(Budget, try z.get("budget") orelse return false);
     return b.day == @divFloor(z.now(), day) and (b.calls >= daily_calls or b.milli + reservation > daily_milli);

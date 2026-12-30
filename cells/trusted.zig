@@ -1,4 +1,4 @@
-//! Porch owns its read-only Spaces grant. Only verified records reach the roster.
+//! rosy owns its read-only Spaces grant. Only verified records reach the roster.
 const std = @import("std");
 const z = @import("zeldi");
 const zat = @import("zat");
@@ -171,7 +171,7 @@ pub fn step() !bool {
         try z.put("verify", try json(q));
         return false;
     }
-    // Remove graphs on revocation. A rejoining member must open Porch again.
+    // Remove graphs on revocation. A rejoining member must open rosy again.
     for (try decode([]auth.Member, try z.get("roster") orelse "[]")) |previous| {
         for (q.verified) |current| {
             if (eq(previous.did, current.did)) break;

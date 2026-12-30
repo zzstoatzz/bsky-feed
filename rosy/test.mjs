@@ -71,7 +71,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
     committed = 0,
     fail = false;
   const reply = Buffer.from('200\n\n{"decision":"keep","milli":650}');
-  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/porch.wasm"), {
+  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/rosy.wasm"), {
     zeldi: {
       now: () => BigInt(now),
       log() {},

@@ -42,7 +42,7 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   let activations = 0;
   const bytes = () => Buffer.from(cell.memory.buffer);
   const str = (p, n) => bytes().toString("utf8", p, p + n);
-  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/porch.wasm"), {
+  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/rosy.wasm"), {
     zeldi: {
       now: () => BigInt(now),
       log() {},
@@ -97,7 +97,7 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const today = Math.floor(now / 86400000);
   const budget = (calls, milli, day = today) =>
     kv.set("budget", JSON.stringify({ day, calls, milli }));
-  const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u2tf3w522u";
+  const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
   budget(300, 0);
   assert.match(page(stranger.token(read)), /^401/);
   const first = req("GET /xrpc/" + read + "?limit=1\nauthorization: " + b.token(read) + "\n\n");

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="960" viewBox="0 0 1000 960" role="img" aria-labelledby="title desc">
-  <title id="title">Porch · One shared filter, a separate feed for each member</title>
+  <title id="title">rosy · One shared filter, a separate feed for each member</title>
   <desc id="desc">On Cellar, one Zig cell verifies membership through trusted.groups.waow.tech and resolves keys through Microcosm Slingshot. It collects Jetstream posts, refreshes each member’s follows through Bluesky and reserves budget. Only eligible text goes to Gemma. Each member gets a separate page and private votes.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0L7 3.5L0 7Z" fill="#286450"/></marker>
@@ -16,12 +16,12 @@
     </style>
   </defs>
 <rect width="1000" height="960" rx="18" fill="#f9f7ef"/>
-<text x="32" y="55" style="font-size:41px;font-weight:700">Porch</text>
+<text x="32" y="55" style="font-size:41px;font-weight:700">rosy</text>
 <text x="196" y="51" class="head">One shared filter, a separate feed for each member</text>
 <text x="32" y="112" class="cap">SERVICES AND CLIENTS</text>
 <rect x="412" y="79" width="558" height="850" rx="18" fill="#fffefa" stroke="#286450" stroke-width="2.5"/>
 <text x="436" y="115" class="head">Cellar  /  Zeldi</text>
-<text x="750" y="113" class="cap">ONE CELL · feed:porch</text>
+<text x="750" y="113" class="cap">ONE CELL · rosy</text>
 <rect x="30" y="141" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
 <text x="47" y="173" class="head">trusted.groups.waow.tech</text>
 <text x="47" y="205" class="">Read-only membership records</text>
