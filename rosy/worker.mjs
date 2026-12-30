@@ -28,7 +28,8 @@ export default {
           "content-type": "application/json",
         },
         body: JSON.stringify({ ...prompt, state: text }),
-        redirect: "error",
+        // The pinned workerd rejects redirect: "error". Manual keeps the key on this origin.
+        redirect: "manual",
         signal: AbortSignal.timeout(6500),
       });
       if (res.ok) {

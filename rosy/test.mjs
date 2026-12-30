@@ -14,13 +14,14 @@ test("inference requires the gateway token and only accepts a bounded post", asy
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     assert.equal(url, "https://api.typesafe.ai/v1/systemone");
     assert.equal(opts.headers.authorization, "Bearer secret");
-    assert.equal(opts.redirect, "error");
+    assert.equal(opts.redirect, "manual");
     const body = JSON.parse(opts.body);
     assert.deepEqual(Object.keys(body).sort(), ["model", "questions", "state"]);
     assert.equal(body.model, "jev-1.16.0");
     assert.equal(body.state, "hello");
     calls++;
     if (calls === 4) throw new Error("timeout");
+    if (calls === 5) return Response.redirect("https://example.com/");
     const answers = { skip: { probabilities: { skip: calls === 1 ? 0.22 : 0.5 } } };
     return Response.json({ answers, usage: calls === 3 ? {} : { input_tokens: 400 } });
   });
@@ -41,7 +42,8 @@ test("inference requires the gateway token and only accepts a bounded post", asy
   assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", tokens: 400 });
   assert.equal((await post("private", "hello")).status, 502);
   assert.equal((await post("private", "hello")).status, 502);
-  assert.equal(calls, 4);
+  assert.equal((await post("private", "hello")).status, 502);
+  assert.equal(calls, 5);
 });
 
 test("native replay, private graphs, durable reservation, caps and deletion", async () => {
