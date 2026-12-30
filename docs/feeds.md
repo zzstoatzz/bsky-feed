@@ -13,7 +13,11 @@ checks that on one sqlite file.
 
 ## Porch
 
-![Porch architecture. A scheduled Worker sends signed snapshots to Cellar. Each member reads through AppView and sends votes through the PDS to a private store on Cellar.](porch.svg)
+[![Porch architecture. The Worker verifies trusted.groups.waow.tech membership and shares one Granite filter. One feed:porch cell keeps separate snapshots and votes for each viewer.](porch.png)](porch.svg)
+
+Cellar runs one `feed:porch` cell for all members. The shared `feed:front`
+cell routes reads and votes to it. The Worker sends signed updates directly
+to `feed:porch` at `/porch/ingest`.
 
 Porch gives members of trusted.groups.waow.tech their own calm Following
 feed. The listing is public. The Worker uses the group DID pinned in
