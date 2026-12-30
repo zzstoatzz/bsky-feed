@@ -14,7 +14,7 @@ writeFileSync(
     previewUrls: false,
     env: {
       INFERENCE_TOKEN: { type: "secret" },
-      AI: { type: "ai" },
+      TYPESAFE_API_KEY: { type: "secret" },
     },
     manifest: {
       type: "complete",

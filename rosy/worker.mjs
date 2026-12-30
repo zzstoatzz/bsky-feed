@@ -8,34 +8,40 @@ export default {
     if (
       !env.INFERENCE_TOKEN ||
       req.method !== "POST" ||
-      new URL(req.url).pathname !== "/classify" ||
+      new URL(req.url).pathname !== "/classify/jev" ||
       auth.length !== expected.length ||
       !crypto.subtle.timingSafeEqual(auth, expected)
     )
       return new Response(null, { status: 404 });
     const text = await req.text();
-    const messages = [...prompt.messages.slice(0, -1), { role: "user", content: text }];
-    if (
-      !text.trim() ||
-      encode(text).length > 650 ||
-      messages.length > 18 ||
-      messages.reduce((n, m) => n + encode(m.content).length, 0) > 1500 ||
-      prompt.model !== "@cf/google/gemma-4-26b-a4b-it"
-    )
+    if (!text.trim() || encode(text).length > 650)
       return new Response(null, { status: 400 });
-    const result = await env.AI.run(prompt.model, {
-      messages,
-      temperature: 0,
-      max_tokens: 3,
-      chat_template_kwargs: { enable_thinking: false },
-    });
-    const word = (result.choices?.[0]?.message?.content ?? result.response ?? "")
-      .trim()
-      .toLowerCase();
-    const milli = Math.ceil(result.usage?.neurons * 1000);
-    return Response.json({
-      decision: ["keep", "skip"].includes(word) ? word : "unsure",
-      milli: Number.isSafeInteger(milli) && milli > 0 ? milli : 20000,
-    });
+    if (!env.TYPESAFE_API_KEY || encode(JSON.stringify(prompt)).length > 1024)
+      return new Response(null, { status: 503 });
+
+    // Never forward client headers, identifiers, votes or caller-supplied questions.
+    try {
+      const res = await fetch("https://api.typesafe.ai/v1/systemone", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + env.TYPESAFE_API_KEY,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ ...prompt, state: text }),
+        redirect: "error",
+        signal: AbortSignal.timeout(6500),
+      });
+      if (res.ok) {
+        const result = await res.json();
+        const p = result.answers?.skip?.probabilities?.skip;
+        const tokens = result.usage?.input_tokens;
+        if (typeof p === "number" && p >= 0 && p <= 1 &&
+            Number.isSafeInteger(tokens) && tokens > 0)
+          return Response.json({ decision: p >= 0.5 ? "skip" : "keep", tokens });
+      }
+    } catch {
+      // Keep the reservation on transport errors. Never relay provider errors.
+    }
+    return new Response(null, { status: 502 });
   },
 };

@@ -52,7 +52,7 @@ const Event = struct {
     } = null,
 };
 const Decision = enum { pending, removed, keep, skip, unsure };
-const Row = struct { uri: Str, did: Str, stamp: i64, body: ?Str = null, decision: Decision, attempts: u8 = 0 };
+const Row = struct { uri: Str, did: Str, stamp: i64, body: ?Str = null, decision: Decision, attempts: u8 = 0, model: ?Str = null };
 fn event(line: Str, allowed: Set) !void {
     // The usual Jetstream encoding starts with the author. Verify it again after parsing.
     const prefix = "{\"did\":\"";
@@ -132,37 +132,44 @@ fn graph(did: Str) !void {
         try z.put("dirty", "1");
     }
 }
-const Budget = struct { day: i64, calls: i64, milli: i64 };
-const reservation = 20_000;
+const Budget = struct { day: i64, calls: i64, tokens: i64 };
+// The old "budget" counts milli-neurons. Never spend or reset it on a switch.
+fn currentBudget() !Budget {
+    if (try z.get("jev-budget")) |raw| return decode(Budget, raw);
+    if (try z.get("budget") == null) return error.NoBudget;
+    return .{ .day = @divFloor(z.now(), day), .calls = 0, .tokens = 0 };
+}
+// Fixed question plus <=650 bytes of state, with headroom for provider framing.
+const reservation = 4_096;
 // Shared across all members. Calls remain a usage metric only.
-const daily_milli = 2_500_000;
-const opening_milli = 60_000;
+const daily_tokens = 500_000;
+const opening_tokens = 12_000;
 const last_dispatch = day - 60_000;
 fn allowance(elapsed: i64) i64 {
     // Release continuously, carrying unused capacity forward within the UTC day.
-    return opening_milli + @divFloor((daily_milli - opening_milli) * @min(elapsed, last_dispatch), last_dispatch);
+    return opening_tokens + @divFloor((daily_tokens - opening_tokens) * @min(elapsed, last_dispatch), last_dispatch);
 }
 pub const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
 pub fn exhausted() !bool {
-    const b = try decode(Budget, try z.get("budget") orelse return false);
-    return b.day == @divFloor(z.now(), day) and b.milli + reservation > daily_milli;
+    const b = try decode(Budget, try z.get("jev-budget") orelse return false);
+    return b.day == @divFloor(z.now(), day) and b.tokens + reservation > daily_tokens;
 }
 fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
     const elapsed = @mod(now, day);
     if (elapsed > last_dispatch or now < try t.num("inference-retry")) return;
-    var b = try decode(Budget, try z.get("budget") orelse return error.NoBudget);
+    var b = try currentBudget();
     const today = @divFloor(now, day);
     if (b.day > today) return;
-    if (b.day < today) b = .{ .day = today, .calls = 0, .milli = 0 };
-    if (b.milli + reservation > allowance(elapsed)) return;
+    if (b.day < today) b = .{ .day = today, .calls = 0, .tokens = 0 };
+    if (b.tokens + reservation > allowance(elapsed)) return;
     b.calls += 1;
-    b.milli += reservation;
+    b.tokens += reservation;
     row.attempts += 1;
     if (starter) |first| try t.number(first.key, first.left - 1);
     const key = try fmt("post/{s}", .{row.uri});
-    try z.put("budget", try json(b));
+    try z.put("jev-budget", try json(b));
     try z.put(key, try json(row.*));
     // Persist the retry delay with the charge, including if the host aborts a fetch.
     const delay = @min(900_000, @max(60_000, 2 * try t.num("inference-delay")));
@@ -170,15 +177,23 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     try t.number("inference-retry", now + delay);
     try z.commit();
     const token = try z.get("inference") orelse return error.NotConnected;
-    const res = try z.fetch(.{ .method = "POST", .url = "https://porch-granite.n8-3e9.workers.dev/classify", .headers = &.{ .{ .name = "authorization", .value = try fmt("Bearer {s}", .{token}) }, .{ .name = "content-type", .value = "text/plain; charset=utf-8" } }, .body = row.body.? });
+    const res = try z.fetch(.{ .method = "POST", .url = "https://porch-granite.n8-3e9.workers.dev/classify/jev", .headers = &.{ .{ .name = "authorization", .value = try fmt("Bearer {s}", .{token}) }, .{ .name = "content-type", .value = "text/plain; charset=utf-8" } }, .body = row.body.? });
     if (res.status != 200) return error.InferenceUnavailable;
-    const result = try decode(struct { decision: Decision, milli: i64 }, res.body);
-    if (result.milli <= 0 or result.milli > 1000000 or result.decision == .pending or result.decision == .removed) return error.InvalidResult;
+    const result = try decode(struct { decision: Decision, tokens: i64 }, res.body);
+    if (result.tokens > reservation) {
+        // A change in provider accounting must stop further dispatches today.
+        b.tokens = daily_tokens;
+        try z.put("jev-budget", try json(b));
+        try z.commit();
+        return error.ReservationExceeded;
+    }
+    if (result.tokens <= 0 or (result.decision != .keep and result.decision != .skip)) return error.InvalidResult;
     try z.del("inference-retry");
     try z.del("inference-delay");
-    b.milli += result.milli - reservation;
-    try z.put("budget", try json(b));
+    b.tokens += result.tokens - reservation;
+    try z.put("jev-budget", try json(b));
     row.decision = result.decision;
+    row.model = "jev-1.16.0";
     row.body = null;
     try z.put(key, try json(row.*));
     try z.put("dirty", "1");
@@ -345,7 +360,7 @@ pub fn bootstrap(data: Str) !void {
     try z.put("entropy", entropy);
     try z.put("replay", "1");
     try z.put("inference", seed.inference);
-    try z.put("budget", try json(seed.budget));
+    try z.put("jev-budget", try json(seed.budget));
     try t.number("cursor", seed.cursor);
     for (seed.viewers) |v| {
         try z.put(try fmt("graph/{s}", .{v.did}), v.follows);
@@ -359,11 +374,11 @@ pub fn bootstrap(data: Str) !void {
 }
 pub fn review() !u64 {
     const graph_set = try set(try z.get("graph/" ++ auth.owner) orelse "[]");
-    const Summary = struct { uri: Str, stamp: i64, decision: Decision };
+    const Summary = struct { uri: Str, stamp: i64, decision: Decision, model: ?Str };
     var rows: std.ArrayList(Summary) = .empty;
     for (try entries("post/", "post0")) |entry| {
         const r = try decode(Row, entry.value);
-        if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision });
+        if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision, .model = r.model });
     }
     // Review the publisher's own choices without reading the shared journal.
     const prefix = "feedback/v1/";
@@ -375,6 +390,6 @@ pub fn review() !u64 {
         std.crypto.hash.sha2.Sha256.hash(entry.key[prefix.len..], &digest, .{});
         try votes.append(a, .{ .hash = try fmt("{x}", .{digest}), .choice = entry.value });
     }
-    const body = try json(.{ .votes = votes.items, .rows = rows.items, .tick = try t.num("tick"), .cursor = try t.num("cursor"), .roster = try t.num("roster-time"), .refresh = try t.num("refresh/" ++ auth.owner), .budget = try decode(Budget, try z.get("budget") orelse return error.NoBudget), .last_fault = try z.get("fault"), .fault_time = try t.num("fault-time") });
+    const body = try json(.{ .votes = votes.items, .rows = rows.items, .tick = try t.num("tick"), .cursor = try t.num("cursor"), .roster = try t.num("roster-time"), .refresh = try t.num("refresh/" ++ auth.owner), .budget = try currentBudget(), .last_fault = try z.get("fault"), .fault_time = try t.num("fault-time") });
     return z.respondHeaders(200, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" } }, body);
 }

@@ -26,8 +26,8 @@ connection, and their stores sync to R2, so a new machine starts from them.
 
 public feeds need no account credentials. [rosy](feeds.md#rosy) verifies
 signed requests locally. its private cell store also holds a rotating read-only
-group grant and a Gemma bearer token. treat cell journals and their backups
-as secrets. only the inference token is shared with the Gemma Worker.
+group grant and an inference bearer token. treat cell journals and their backups
+as secrets. only the inference token is shared with the Worker. The TypeSafe key lives only on the Worker.
 
 **public config, in this repository.** `zeldi.json` holds
 the cells, their routes, and each cell's config: the hostname, the service did,
@@ -78,6 +78,13 @@ The `porch` feed record, `feed:porch` cell store, feedback context,
 service routes and `porch-granite` Worker retain their original identifiers
 to preserve saved feeds, votes, grants and existing clients.
 
+The Worker sends only eligible public text and a fixed question to TypeSafe.
+Set `TYPESAFE_API_KEY` as a Worker secret on first deploy or rotation using
+`--secrets-file` with a protected file. The cell calls `/classify/jev` and
+tracks input tokens in `jev-budget`, separate from the old Gemma ledger.
+Deploy the Worker first. Old clients cannot charge Jev through `/classify`.
+Roll back both the Worker and the Cellar pin together.
+
 ```sh
 zig build test
 cd rosy
@@ -110,15 +117,15 @@ key in [rosy.zig](../cells/rosy.zig) or the group KEM key in
   The roster currently supports one page of 50 PLC accounts with
   secp256k1 signing keys.
 - **Feed stopped advancing** — Check the Jetstream cursor and daily budget.
-  Outages over an hour can leave gaps. rosy starts with 60 neurons and
-  gradually releases the rest of its shared 2,500-neuron daily budget.
+  Outages over an hour can leave gaps. rosy starts with 12,000 input tokens and
+  gradually releases the rest of its shared 500,000-token daily budget.
   The call count is informational. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u3esixc224)
   appears only when the remaining daily budget cannot cover another
   reservation. Earlier posts remain available. Limits reset at midnight UTC.
-- **Unexpected usage** — The cell reserves 20 neurons per call and releases
+- **Unexpected usage** — The cell reserves 4,096 input tokens per call and releases
   unused capacity on metered responses. Failed or unmetered calls keep the
   full reservation. After a failed dispatch the cell waits a minute before
-  retrying. Consecutive failures double the wait up to 15 minutes. Recheck [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+  retrying. Consecutive failures double the wait up to 15 minutes. Recheck [pricing](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost)
   and reservation size when changing models or prompt limits.
 
 The publisher can check `GET /porch/review` with a service JWT scoped to

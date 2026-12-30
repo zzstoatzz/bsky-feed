@@ -10,7 +10,7 @@ written in aLtErNaTiNg CaSe.
 [rosy](https://bsky.app/profile/zzstoatzz.io/feed/porch) gives members of
 [Trusted](https://groups.waow.tech/g/trusted.groups.waow.tech) a quieter
 Following feed by filtering out arguments and meta-discourse with a
-[shared Gemma prompt](../rosy/prompt.json).
+[shared Jev 1.16 question](../rosy/prompt.json).
 
 [![How rosy builds a separate feed for each member on Cellar](rosy.png)](rosy.svg)
 
@@ -19,6 +19,6 @@ and refresh. Posts appear newest first.
 
 **Show Less** hides that post for you on the next refresh. **Show More**
 undoes a hide and marks the post as a positive example. Your choices stay
-private. They don’t retrain Gemma, mute authors or change anyone else’s feed.
+private. They don’t retrain Jev, mute authors or change anyone else’s feed.
 
 [Deployment and troubleshooting](deploy.md#rosy)

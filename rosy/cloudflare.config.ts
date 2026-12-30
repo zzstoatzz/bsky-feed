@@ -10,6 +10,6 @@ export default defineConfig({
   entrypoint,
   env: {
     INFERENCE_TOKEN: bindings.secret(),
-    AI: bindings.ai(),
+    TYPESAFE_API_KEY: bindings.secret(),
   },
 });

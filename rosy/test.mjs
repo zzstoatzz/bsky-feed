@@ -4,29 +4,29 @@ import test from "node:test";
 import { timingSafeEqual } from "node:crypto";
 import worker from "./worker.mjs";
 
-test("inference requires the gateway token and only accepts a bounded post", async () => {
+test("inference requires the gateway token and only accepts a bounded post", async (t) => {
   Object.defineProperty(crypto.subtle, "timingSafeEqual", {
     value: timingSafeEqual,
     configurable: true,
   });
   let calls = 0;
-  const env = {
-    INFERENCE_TOKEN: "private",
-    AI: {
-      async run(model, opts) {
-        assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
-        assert.equal(opts.messages.at(-1).content, "hello");
-        assert.equal(opts.max_tokens, 3);
-        assert.equal(opts.chat_template_kwargs.enable_thinking, false);
-        calls++;
-        if (calls === 2) return { response: "skip" };
-        return { response: " KEEP ", usage: { neurons: 0.621 } };
-      },
-    },
-  };
-  const post = (token, body) =>
+  const env = { INFERENCE_TOKEN: "private", TYPESAFE_API_KEY: "secret" };
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(url, "https://api.typesafe.ai/v1/systemone");
+    assert.equal(opts.headers.authorization, "Bearer secret");
+    assert.equal(opts.redirect, "error");
+    const body = JSON.parse(opts.body);
+    assert.deepEqual(Object.keys(body).sort(), ["model", "questions", "state"]);
+    assert.equal(body.model, "jev-1.16.0");
+    assert.equal(body.state, "hello");
+    calls++;
+    if (calls === 4) throw new Error("timeout");
+    const answers = { skip: { probabilities: { skip: calls === 1 ? 0.22 : 0.5 } } };
+    return Response.json({ answers, usage: calls === 3 ? {} : { input_tokens: 400 } });
+  });
+  const post = (token, body, path = "/classify/jev") =>
     worker.fetch(
-      new Request("https://worker/classify", {
+      new Request("https://worker" + path, {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
         body,
@@ -35,10 +35,13 @@ test("inference requires the gateway token and only accepts a bounded post", asy
     );
   assert.equal((await post("invalid", "hello")).status, 404);
   assert.equal((await post("private", "é".repeat(330))).status, 400);
+  assert.equal((await post("private", "hello", "/classify")).status, 404);
   assert.equal(calls, 0);
-  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", milli: 621 });
-  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", milli: 20000 });
-  assert.equal(calls, 2);
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", tokens: 400 });
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", tokens: 400 });
+  assert.equal((await post("private", "hello")).status, 502);
+  assert.equal((await post("private", "hello")).status, 502);
+  assert.equal(calls, 4);
 });
 
 test("native replay, private graphs, durable reservation, caps and deletion", async () => {
@@ -60,7 +63,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   put("union", [did]);
   put("graph/" + owner, [did]);
   put("graph/" + b, [owner]);
-  put("budget", { day, calls: 0, milli: 0 });
+  put("budget", { day, calls: 505, milli: 1498379 });
   put("refresh/" + owner, now + 3600000);
   put("refresh/" + b, now + 3600000);
   kv.set("inference", Buffer.from("test"));
@@ -70,7 +73,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
     calls = 0,
     committed = 0,
     fail = false;
-  const reply = Buffer.from('200\n\n{"decision":"keep","milli":650}');
+  const reply = Buffer.from('200\n\n{"decision":"keep","tokens":650}');
   const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/rosy.wasm"), {
     zeldi: {
       now: () => BigInt(now),
@@ -96,7 +99,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
         return 0;
       },
       kv_commit() {
-        committed = get("budget").calls;
+        committed = get("jev-budget").calls;
         return 0;
       },
       kv_scan(p, n, q, m, limit, flags, o, c) {
@@ -178,7 +181,9 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   event("one");
   tick();
   assert.equal(calls, 1);
-  assert.equal(get("budget").milli, 650);
+  assert.equal(get("post/" + get("page/" + owner)[0].post).model, "jev-1.16.0");
+  assert.equal(get("budget").milli, 1498379);
+  assert.equal(get("jev-budget").tokens, 650);
   assert.equal(get("page/" + owner).length, 1);
   assert.deepEqual(get("page/" + b), []);
   now++;
@@ -193,22 +198,22 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   event("two");
   tick();
   assert.equal(calls, 2);
-  assert.equal(get("budget").milli, 20650);
+  assert.equal(get("jev-budget").tokens, 4746);
   assert.equal(get("inference-retry"), now + 60000);
   tick();
   assert.equal(calls, 2);
   // Isolate the pacing checks from the failure cooldown.
   kv.delete("inference-retry");
-  for (const [count, milli] of [
-    [300, 2500000],
-    [50, 2480001],
+  for (const [count, tokens] of [
+    [300, 500000],
+    [50, 495905],
     [200, 50000],
   ]) {
     if (count === 200) {
       now = day * 86400000 + 50000;
       put("roster-time", now);
     }
-    put("budget", { day, calls: count, milli });
+    put("jev-budget", { day, calls: count, tokens });
     tick();
     assert.equal(calls, 2);
   }
@@ -237,7 +242,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   now = day * 86400000 + 80000000;
   put("roster-time", now);
   put("cursor", (now - 20 * 60000) * 1000);
-  put("budget", { day, calls, milli: 20650 });
+  put("jev-budget", { day, calls, tokens: 4746 });
   kv.delete("backfilled/" + b);
   kv.delete("rewound/" + b);
   put("starter/" + owner, 0);
@@ -253,10 +258,10 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   tick();
   assert.equal(calls, 2); // still catching up
   event("fresh");
-  put("budget", { day, calls: 300, milli: 2500000 });
+  put("jev-budget", { day, calls: 300, tokens: 500000 });
   tick();
   assert.equal(get("starter/" + b), 2);
-  put("budget", { day, calls, milli: 20650 });
+  put("jev-budget", { day, calls, tokens: 4746 });
   const decision = (author, key) => get("post/at://" + author + "/app.bsky.feed.post/" + key).decision;
   tick();
   assert.equal(decision(owner, "prior1"), "keep");
@@ -275,20 +280,20 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   put("roster-time", now);
   for (const viewer of [owner, b]) put("refresh/" + viewer, now + 3600000);
   calls = 300;
-  put("budget", { day, calls, milli: 2480001 });
+  put("jev-budget", { day, calls, tokens: 495905 });
   tick();
   assert.equal(calls, 300);
-  put("budget", { day, calls, milli: 2480000 });
+  put("jev-budget", { day, calls, tokens: 495904 });
   tick();
   assert.equal(calls, 301);
-  assert.equal(get("budget").milli, 2480650);
+  assert.equal(get("jev-budget").tokens, 496554);
   event("next");
   tick();
   assert.equal(calls, 301);
   now += 60000;
   calls = 0;
   tick();
-  assert.deepEqual(get("budget"), { day: day + 1, calls: 1, milli: 650 });
+  assert.deepEqual(get("jev-budget"), { day: day + 1, calls: 1, tokens: 650 });
   fail = true;
   event("timeout");
   tick();

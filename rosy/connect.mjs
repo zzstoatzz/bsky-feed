@@ -17,7 +17,7 @@ async function renew(session) {
     Object.assign(input, {
       entropy: randomBytes(32).toString("base64url"),
       inference: process.env.INFERENCE_TOKEN,
-      budget: { day: Math.floor(now / 86400000), calls: 0, milli: 2500000 },
+      budget: { day: Math.floor(now / 86400000), calls: 0, tokens: 500000 },
       viewers: [],
       posts: [],
       cursor: now * 1000,

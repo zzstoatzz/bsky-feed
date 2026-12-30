@@ -95,12 +95,12 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   );
   kv.set("page/" + other, JSON.stringify(rows));
   const today = Math.floor(now / 86400000);
-  const budget = (calls, milli, day = today) =>
-    kv.set("budget", JSON.stringify({ day, calls, milli }));
+  const budget = (calls, tokens, day = today) =>
+    kv.set("jev-budget", JSON.stringify({ day, calls, tokens }));
   const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
-  budget(300, 1000000);
+  budget(300, 100000);
   assert.ok(!page(b.token(read)).includes(notice));
-  budget(950, 2500000);
+  budget(950, 500000);
   assert.match(page(stranger.token(read)), /^401/);
   const first = req("GET /xrpc/" + read + "?limit=1\nauthorization: " + b.token(read) + "\n\n");
   assert.ok(first.includes(notice));
@@ -108,11 +108,11 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const cursor = first.match(/"cursor":"([^"]+)"/)[1];
   const next = req("GET /xrpc/" + read + "?limit=1&cursor=" + cursor + "\nauthorization: " + b.token(read) + "\n\n");
   assert.ok(next.includes(post) && !next.includes(notice));
-  budget(1, 2480001);
+  budget(1, 495905);
   assert.ok(page(b.token(read)).includes(notice));
-  budget(1, 2480000);
+  budget(1, 495904);
   assert.ok(!page(b.token(read)).includes(notice));
-  budget(950, 2500000, today - 1);
+  budget(950, 500000, today - 1);
   assert.ok(!page(b.token(read)).includes(notice));
   const less = (token) =>
     req(
