@@ -37,10 +37,8 @@ pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, m
         .provision => |lxm| lxm,
         .feedback => @import("feedback.zig").method,
     };
-    const direct = eq(claims.lxm, method) and (eq(claims.aud, "did:web:feed.zzstoatzz.io") or eq(claims.aud, "did:web:feed.zzstoatzz.io#bsky_fg"));
-    // zds proxies getFeed to AppView, which forwards the PDS-signed JWT.
-    const proxy = access == .read and eq(claims.lxm, "app.bsky.feed.getFeed") and (eq(claims.aud, "did:web:api.bsky.app") or eq(claims.aud, "did:web:api.bsky.app#bsky_appview"));
-    if (!direct and !proxy) return error.Denied;
+    if (!eq(claims.lxm, method)) return error.Denied;
+    if (!eq(claims.aud, "did:web:feed.zzstoatzz.io") and !eq(claims.aud, "did:web:feed.zzstoatzz.io#bsky_fg")) return error.Denied;
     for (members) |member| {
         if (!eq(member.did, claims.iss)) continue;
         var bytes: [33]u8 = undefined;
@@ -63,7 +61,7 @@ fn testToken(a: std.mem.Allocator, pair: Ecdsa.KeyPair, claims: Claims) ![]const
     return std.mem.concat(a, u8, &.{ "Bearer ", msg, ".", encoder.encode(&buf, &sig) });
 }
 
-test "a signed owner read cannot write feedback and an interaction cannot read" {
+test "signed requests require the feed generator audience and exact method" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -78,10 +76,21 @@ test "a signed owner read cannot write feedback and an interaction cannot read" 
     c.iss = "did:plc:other";
     try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .feedback, pk));
     c.iss = owner;
-    c.aud = "did:web:api.bsky.app";
-    try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .feedback, pk));
+    c.lxm = "app.bsky.feed.getFeedSkeleton";
+    for ([_][]const u8{ "did:web:feed.zzstoatzz.io", "did:web:feed.zzstoatzz.io#bsky_fg" }) |aud| {
+        c.aud = aud;
+        const read = try testToken(a, pair, c);
+        _ = try check(a, read, 100, .read, pk);
+        try std.testing.expectError(error.Denied, check(a, read, 100, .feedback, pk));
+    }
+    for ([_][]const u8{ "did:web:api.bsky.app", "did:web:api.bsky.app#bsky_appview", "did:web:other.example" }) |aud| {
+        c.aud = aud;
+        for ([_][]const u8{ "app.bsky.feed.getFeed", "app.bsky.feed.getFeedSkeleton" }) |method| {
+            c.lxm = method;
+            try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .read, pk));
+        }
+    }
+    c.aud = "did:web:feed.zzstoatzz.io";
     c.lxm = "app.bsky.feed.getFeed";
-    const read = try testToken(a, pair, c);
-    _ = try check(a, read, 100, .read, pk);
-    try std.testing.expectError(error.Denied, check(a, read, 100, .feedback, pk));
+    try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .read, pk));
 }
