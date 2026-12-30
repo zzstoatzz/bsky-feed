@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="960" viewBox="0 0 1000 960" role="img" aria-labelledby="title desc">
   <title id="title">rosy · One shared filter, a separate feed for each member</title>
-  <desc id="desc">On Cellar, one Zig cell verifies membership through trusted.groups.waow.tech and resolves keys through Microcosm Slingshot. It collects Jetstream posts, refreshes each member’s follows through Bluesky and reserves budget. Only eligible text goes to TypeSafe Jev via a Cloudflare Worker. Each member gets a separate page and private votes.</desc>
+  <desc id="desc">On Cellar, one Zig cell verifies membership through trusted.groups.waow.tech and resolves keys through Microcosm Slingshot. It collects Jetstream posts, refreshes each member’s follows through Bluesky and reserves budget. Only eligible text goes to TypeSafe Jev via a Cloudflare Worker. The chosen AppView forwards a token addressed to the generator. Each member gets a separate page and private votes.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0L7 3.5L0 7Z" fill="#286450"/></marker>
     <style>
@@ -48,15 +48,15 @@
 <text x="47" y="752" class="small">Returns a decision and usage</text>
 <path class="route both" d="M355 718H430"/>
 <rect x="30" y="791" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="47" y="823" class="head">Bluesky or Parfait</text>
-<text x="47" y="855" class="">Feed requests and feedback</text>
-<text x="47" y="882" class="small">Via the shared feed:front router</text>
+<text x="47" y="823" class="head">Feed clients</text>
+<text x="47" y="855" class="">Reads via the chosen AppView</text>
+<text x="47" y="882" class="small">Reads and votes → feed:front</text>
 <path class="route both" d="M355 848H430"/>
 <rect x="435" y="141" width="512" height="244" rx="12" class="shared"/>
 <text x="455" y="176" class="cap">SHARED · ACCESS</text>
 <text x="455" y="214" class="">Verify each membership record and look up</text>
 <text x="455" y="241" class="">the signing key for that member’s DID.</text>
-<text x="455" y="287" class="">Check the PDS signature on each request.</text>
+<text x="455" y="287" class="">Verify PDS signature, audience and method.</text>
 <text x="455" y="314" class="">Only a current member can read or vote.</text>
 <text x="455" y="360" class="small">Stop serving if the roster is over 12 minutes old.</text>
 <rect x="435" y="401" width="512" height="114" rx="12" class="private"/>

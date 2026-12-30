@@ -14,8 +14,12 @@ Following feed by filtering out arguments and meta-discourse with a
 
 [![How rosy builds a separate feed for each member on Cellar](rosy.png)](rosy.svg)
 
-If your first visit looks empty, give rosy a minute to load your follows
-and refresh. Posts appear newest first.
+Open rosy with the account you joined Trusted with. On your first visit,
+give it a minute to load your follows, then refresh. Posts appear newest first.
+
+Feed reads work through both Blacksky and Bluesky. Any AppView can forward
+a [feed-scoped request](deploy.md#feed-authentication). rosy still uses
+Bluesky’s public AppView to refresh follows and author labels.
 
 **Show Less** hides that post for you on the next refresh. **Show More**
 undoes a hide and marks the post as a positive example. Your choices stay

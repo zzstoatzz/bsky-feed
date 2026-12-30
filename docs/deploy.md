@@ -110,8 +110,29 @@ request and private store out of logs. On key rotation, update the publisher
 key in [rosy.zig](../cells/rosy.zig) or the group KEM key in
 [trusted.zig](../cells/trusted.zig).
 
+### Feed authentication
+
+The client asks its PDS for `app.bsky.feed.getFeed`. The PDS routes the
+request to the selected AppView, which forwards the signed token to rosy.
+[rosy checks](../cells/owner.zig) the member’s signature, current roster
+entry, token validity and these two claims for reads.
+
+| Claim | Accepted value |
+| --- | --- |
+| `aud` | `did:web:feed.zzstoatzz.io` or `did:web:feed.zzstoatzz.io#bsky_fg` |
+| `lxm` | `app.bsky.feed.getFeedSkeleton` |
+
+A token addressed to an AppView fails even for a member. No AppView
+allowlist is needed. Feedback and private review require their own methods.
+
 ### Troubleshoot
 
+- **A member sees an invite-only error** — Confirm the active account, then
+  check that the PDS signs for the generator and the AppView forwards the
+  token. [ZDS 0.33.8](https://tangled.org/zat.dev/zds/issues/136) fixed this
+  for custom feeds. Granular OAuth grants need both `app.bsky.feed.getFeed`
+  and `app.bsky.feed.getFeedSkeleton` for the selected AppView. Compare the
+  same account and feed across AppViews without logging bearer tokens.
 - **Reads or votes unavailable** — Check the last successful membership
   refresh. rosy stops serving after 12 minutes without verification.
   The roster currently supports one page of 50 PLC accounts with
