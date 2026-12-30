@@ -1,11 +1,9 @@
-# deploy
+# Deploy
 
-the feeds run as the `feeds` tenant on [cellar](https://tangled.org/zzstoatzz.io/cellar),
-one Fly machine that hosts several apps' zeldi cells. cellar pins a commit of
-this repository, builds the cells from it, and reads `zeldi.json` for the
-tenant; its front process sends `feed.zzstoatzz.io` to zeldi with the host
-intact. this repository has no deploy of its own: a change ships when cellar's
-pin moves to its commit and cellar deploys.
+[Cellar](https://tangled.org/zzstoatzz.io/cellar) runs the `feeds` tenant on
+one Fly machine alongside other Zeldi apps. To ship cell changes, update
+Cellar’s pin for this repository and deploy Cellar. The [Porch inference
+Worker](#porch) deploys separately.
 
 cellar's zeldi runs with `--live`, so the cells hold the only jetstream
 connection, and their stores sync to R2, so a new machine starts from them.
@@ -41,9 +39,8 @@ nothing about the publishing account reaches the host.
 bucket token cellar's zeldi syncs cell stores to R2 with. account passwords
 never go there.
 
-**publishing credentials, per account, off the machine.** an app password is
-only needed to write or update an `app.bsky.feed.generator` record, which is a
-step run from the laptop when a feed is created or its name or avatar changes.
+**publishing credentials, per account, off the machine.** use an app password locally to publish or update an `app.bsky.feed.generator`
+record or to authorize Porch setup and renewal.
 each account gets its own app password, made for that purpose, so revoking one
 touches one account. they live in the sops store
 (`~/tangled.org/zzstoatzz.io/secrets/prod.yaml`) under that account's
@@ -70,3 +67,56 @@ not reachable from cell code.
 feeds that personalize by viewer verify the requester's service-auth jwt
 against the signing key in that viewer's did document. those are public keys,
 so that needs no secret either.
+
+## Porch
+
+### Deploy the inference Worker
+
+Run the tests from the repository root. Deploy the Worker when the
+[handler](../porch/worker.mjs) or [prompt](../porch/prompt.json) changes.
+The Worker still uses the name `porch-granite` for its Gemma endpoint.
+
+```sh
+zig build test
+cd porch
+bun install --frozen-lockfile
+node --test test.mjs cell.test.mjs
+node build.mjs
+cf deploy --prebuilt --dry-run
+cf deploy --prebuilt --no-provision
+```
+
+### Connect or renew Trusted
+
+- **First setup** — Generate 32 random bytes as hex. Set `INFERENCE_TOKEN`
+  on the Worker through a protected cf secrets file and supply the same
+  value to the local setup command. Keep preview URLs disabled. A fresh
+  install starts classifying after midnight UTC.
+- **Renewal** — Leave `INFERENCE_TOKEN` unset. Renewal replaces only the
+  read-only group grant and preserves the daily budget.
+
+In either case, run `node connect.mjs` from `porch/` with the publisher’s
+app password in `PASSWORD`. Open the loopback URL as group admin. Keep the
+request and private store out of logs. On key rotation, update the publisher
+key in [porch.zig](../cells/porch.zig) or the group KEM key in
+[trusted.zig](../cells/trusted.zig).
+
+### Troubleshoot
+
+- **Reads or votes unavailable** — Check the last successful membership
+  refresh. Porch stops serving after 12 minutes without verification.
+  The roster currently supports one page of 50 PLC accounts with
+  secp256k1 signing keys.
+- **Feed stopped advancing** — Check the Jetstream cursor and daily budget.
+  Outages over an hour can leave gaps. Porch releases capacity every five
+  minutes. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u2tf3w522u)
+  appears only when the daily call limit is reached or another reservation
+  won’t fit. Earlier posts remain available. Limits reset at midnight UTC.
+- **Unexpected usage** — The cell reserves 20 neurons per call and releases
+  unused capacity on metered responses. Failed or unmetered calls keep the
+  full reservation. Recheck [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+  and reservation size when changing models or prompt limits.
+
+The publisher can check `GET /porch/review` with a service JWT scoped to
+`io.zzstoatzz.porch.review`. It returns health, budget, decisions for the
+publisher’s follows and the publisher’s own votes keyed by hashed post URI.
