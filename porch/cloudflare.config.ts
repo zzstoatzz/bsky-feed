@@ -1,5 +1,5 @@
 import { bindings, defineConfig, triggers } from "cf/config";
-import * as entrypoint from "./worker.mjs" with { type: "cf-worker" };
+import * as entrypoint from "./entry.mjs" with { type: "cf-worker" };
 import { name, compatibilityDate, schedule, databaseId } from "./settings.mjs";
 
 export default defineConfig({

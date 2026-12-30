@@ -1,13 +1,10 @@
 import { name, compatibilityDate, schedule, databaseId } from "./settings.mjs";
-// Emit cf's prebuilt format without installing a JS toolchain in the Zig project.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Emit cf's prebuilt format with one bundled ES module.
+import { mkdirSync, writeFileSync } from "node:fs";
 const root = ".cloudflare/output/v0";
 const dir = root + "/workers/default";
 mkdirSync(dir + "/bundle", { recursive: true });
-writeFileSync(
-  root + "/config.json",
-  JSON.stringify({ buildContext: { isPreview: false } }),
-);
+writeFileSync(root + "/config.json", JSON.stringify({ buildContext: { isPreview: false } }));
 writeFileSync(
   dir + "/worker.config.json",
   JSON.stringify({
@@ -28,14 +25,15 @@ writeFileSync(
     },
   }),
 );
-const source = readFileSync("worker.mjs", "utf8");
-const bundle = source.replace(
-  /^import prompt .*?;$/m,
-  () => "const prompt = " + readFileSync("prompt.json", "utf8") + ";",
-);
-if (source === bundle) throw Error("prompt import missing");
-// Only expose the default Worker handler. Named exports are for Node tests.
-writeFileSync(
-  dir + "/bundle/worker.mjs",
-  bundle.replace(/^export (?!default )/gm, ""),
+import { execFileSync } from "node:child_process";
+execFileSync(
+  "bun",
+  [
+    "build",
+    "entry.mjs",
+    "--target=browser",
+    "--conditions=workerd",
+    "--outfile=" + dir + "/bundle/worker.mjs",
+  ],
+  { stdio: "inherit" },
 );

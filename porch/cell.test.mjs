@@ -1,62 +1,108 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, sign, ECDH } from "node:crypto";
 
-test("untrusted reads and writes never touch cached pages", async () => {
-  const now = Date.now();
-  const { instance } = await WebAssembly.instantiate(
-    readFileSync("../zig-out/cells/porch.wasm"),
-    {
-      zeldi: {
-        now: () => BigInt(now),
-        log() {},
-        kv_get: assert.fail,
-        kv_put: assert.fail,
-      },
-    },
-  );
-  const cell = instance.exports;
-  function request(raw) {
-    const req = Buffer.from(raw);
-    const ptr = cell.alloc(req.length);
-    Buffer.from(cell.memory.buffer).set(req, ptr);
-    const out = cell.on_fetch(ptr, req.length);
-    return Buffer.from(cell.memory.buffer).toString(
-      "utf8",
-      Number(out >> 32n),
-      Number(out >> 32n) + 3,
+const now = Date.now();
+const owner = "did:plc:xbtmt2zjwlrfegqvch7fboei";
+const other = "did:plc:" + "b".repeat(24);
+const feed = "at://" + owner + "/app.bsky.feed.generator/porch";
+const read = "app.bsky.feed.getFeedSkeleton";
+const write = "app.bsky.feed.sendInteractions";
+function viewer(did) {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "secp256k1" });
+  const sec = publicKey.export({ type: "spki", format: "der" }).subarray(-65);
+  const key = ECDH.convertKey(sec, "secp256k1", undefined, "hex", "compressed");
+  function token(lxm, iss = did) {
+    const encode = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
+    const jwt =
+      encode({ alg: "ES256K", typ: "JWT" }) +
+      "." +
+      encode({ iss, aud: "did:web:feed.zzstoatzz.io", exp: Math.floor(now / 1000) + 60, lxm });
+    return (
+      "Bearer " +
+      jwt +
+      "." +
+      sign("sha256", Buffer.from(jwt), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString(
+        "base64url",
+      )
     );
   }
-  const path = "GET /xrpc/app.bsky.feed.getFeedSkeleton?limit=1\n";
-  assert.equal(request(path + "\n"), "401");
-  const encode = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "secp256k1" });
-  const jwt =
-    encode({ alg: "ES256K", typ: "JWT" }) +
-    "." +
-    encode({
-      iss: "did:plc:xbtmt2zjwlrfegqvch7fboei",
-      aud: "did:web:feed.zzstoatzz.io",
-      exp: Math.floor(now / 1000) + 60,
-      lxm: "app.bsky.feed.getFeedSkeleton",
-    });
-  const sig = sign("sha256", Buffer.from(jwt), {
-    key: privateKey,
-    dsaEncoding: "ieee-p1363",
-  }).toString("base64url");
-  assert.equal(
-    request(path + "authorization: Bearer " + jwt + "." + sig + "\n\n"),
-    "401",
+  return { member: { did, key }, token };
+}
+
+test("separate authenticated pages, activation, feedback, removal and stale membership", async () => {
+  const a = viewer(owner),
+    b = viewer(other),
+    stranger = viewer("did:plc:" + "c".repeat(24));
+  const kv = new Map([
+    ["roster-time", String(now)],
+    ["roster", JSON.stringify([a.member, b.member])],
+  ]);
+  const bytes = () => Buffer.from(cell.memory.buffer);
+  const str = (p, n) => bytes().toString("utf8", p, p + n);
+  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/porch.wasm"), {
+    zeldi: {
+      now: () => BigInt(now),
+      log() {},
+      kv_get(p, n, o, cap) {
+        const v = kv.get(str(p, n));
+        if (v === undefined) return -1n;
+        bytes().write(v, o, cap);
+        return BigInt(Buffer.byteLength(v));
+      },
+      kv_put(p, n, o, m) {
+        kv.set(str(p, n), str(o, m));
+        return 0;
+      },
+    },
+  });
+  const cell = instance.exports;
+  function req(raw) {
+    const msg = Buffer.from(raw);
+    const ptr = cell.alloc(msg.length);
+    bytes().set(msg, ptr);
+    const out = cell.on_fetch(ptr, msg.length);
+    return str(Number(out >> 32n), Number(out & 0xffffffffn));
+  }
+  const page = (t) => req("GET /xrpc/" + read + "?limit=10\nauthorization: " + t + "\n\n");
+  for (const auth of ["", stranger.token(read), b.token(read, owner), a.token(write)])
+    assert.match(page(auth), /^401/);
+  assert.equal(kv.size, 2);
+  assert.match(page(b.token(read)), /"feed":\[\]/);
+  assert.equal(kv.get("active/" + other), "1");
+  const post = "at://" + owner + "/app.bsky.feed.post/shared";
+  const rows = [{ post, stamp: now * 1000 }];
+  kv.set(
+    "page/" + owner,
+    JSON.stringify([...rows, { post: post + "private", stamp: now * 1000 - 1 }]),
   );
+  kv.set("page/" + other, JSON.stringify(rows));
+  const less = (token) =>
+    req(
+      "POST /xrpc/" +
+        write +
+        "\nauthorization: " +
+        token +
+        "\n\n" +
+        JSON.stringify({
+          feed,
+          interactions: [{ item: post, event: "app.bsky.feed.defs#requestLess" }],
+        }),
+    );
+  assert.match(less(b.token(read)), /^401/);
+  assert.doesNotMatch(page(b.token(read)), /private/);
+  assert.match(less(b.token(write)), /^200/);
+  assert.doesNotMatch(page(b.token(read)), /shared/);
+  assert.match(page(a.token(read)), /shared"/);
+  kv.set("roster", JSON.stringify([a.member]));
+  assert.match(page(b.token(read)), /^401/);
+  assert.match(less(b.token(write)), /^401/);
+  kv.set("roster-time", String(now - 13 * 60000));
+  assert.match(page(a.token(read)), /^503/);
   const body = now + "\n[]";
-  const wrong = sign(
-    null,
-    Buffer.from(body),
-    generateKeyPairSync("ed25519").privateKey,
-  ).toString("hex");
-  assert.equal(
-    request("POST /porch/ingest\nx-porch-signature: " + wrong + "\n\n" + body),
-    "403",
+  const wrong = sign(null, Buffer.from(body), generateKeyPairSync("ed25519").privateKey).toString(
+    "hex",
   );
+  assert.match(req("POST /porch/ingest\nx-porch-signature: " + wrong + "\n\n" + body), /^403/);
 });

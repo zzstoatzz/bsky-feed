@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@atcute/identity-resolver": "2.0.1",
+    "@atcute/oauth-node-client": "2.0.1",
+    "@atproto-labs/did-resolver": "0.4.0",
+    "@atproto/lex-schema": "0.4.0",
+    "@atproto/lex-space": "0.1.0",
+    "multiformats": "13.4.2"
+  }
+}

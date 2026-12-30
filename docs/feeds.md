@@ -13,14 +13,25 @@ checks that on one sqlite file.
 
 ## Porch
 
-![Porch architecture. A scheduled Worker sends signed snapshots to Cellar. The owner reads through AppView and sends votes through the PDS to a private store on Cellar.](porch.svg)
+![Porch architecture. A scheduled Worker sends signed snapshots to Cellar. Each member reads through AppView and sends votes through the PDS to a private store on Cellar.](porch.svg)
 
-Porch is a personal feed for zzstoatzz.io. Only the feed listing is public.
-The cell verifies a short-lived PDS service JWT with the owner's pinned
-#atproto signing key. It checks issuer, audience, expiry and method, including
-the AppView getFeed proxy route. Key rotation requires updating owner.zig.
-Anonymous requests and other identities receive 401. Clients moderate posts.
-The Worker sees public posts only and has no Bluesky credentials.
+Porch gives members of trusted.groups.waow.tech their own calm Following
+feed. The listing is public. The Worker uses the group DID pinned in
+porch/group.mjs, a read-only members grant and MAC-verified membership
+records. It signs a roster of DIDs and public #atproto keys every five
+minutes. Cellar replaces the roster and refuses reads and votes after 12
+minutes without a refresh. Removal takes effect on refresh. This MVP
+supports PLC identities with secp256k1 keys and a single roster page.
+
+Cellar verifies the PDS service JWT against the matching member key,
+checking issuer, audience, expiry and method including the AppView getFeed
+route. A first authenticated read activates collection for that account.
+The publisher is active while a member. New pages may be empty until the
+next scheduled run and new posts. Only the signed Worker receives active
+DIDs. The Worker shares one prompt and one decision per public post across
+the union of active graphs, then filters each snapshot by that viewer's
+follows before signing it. Future concurrent tastes should key decisions
+by prompt version and URI. The current prompt is versioned with the code.
 
 Every five minutes the Worker connects to stream.waow.tech with requireHello
 and sends the DID filter before replay begins. It starts two hours back,
@@ -41,14 +52,14 @@ request invokes inference. Pending text stays in D1 until decided or pruned.
 ### Show Less and Show More
 
 The Porch generator record sets `acceptsInteractions` to true. From the post
-menu in Porch, Bluesky sends a batch through the owner’s PDS to
+menu in Porch, Bluesky sends a batch through the viewer’s PDS to
 `app.bsky.feed.sendInteractions` on the feed host. Cellar requires a valid
-owner signature for that method and audience, plus the exact Porch feed URI
+member signature for that method and audience, plus the exact Porch feed URI
 in the body. A token that reads the feed cannot submit feedback.
 
 Only explicit `requestLess` and `requestMore` events for posts in the current
 72-hour snapshot count. Views, likes, other events and tracking fields are
-ignored. A vote replaces the previous choice under `feedback/v1/<post URI>`
+ignored. A vote replaces the previous choice under `feedback/v2/<viewer DID>/<post URI>` (the publisher keeps the original `feedback/v1/<post URI>` keys)
 in the Porch cell’s private store, which follows Cellar’s normal backup policy.
 There is no feedback export route. The Worker and Granite never receive votes.
 
@@ -72,14 +83,19 @@ free allocation. Recheck pricing and the reservation before changing models.
 
 ### Operate
 
-Run from the repo root with Node 22.13+ and cf installed.
+Run from the repo root with Node 22.13+, Bun and cf installed.
 
 ```sh
 zig build test
 # DB_ID is databaseId in porch/settings.mjs. Run cf resource commands
-# at the repository root. Only initialize schema on first setup.
+# at the repository root. Apply on setup or schema upgrades.
 cf d1 query "$DB_ID" --sql "$(cat porch/schema.sql)"
 cd porch
+bun install --frozen-lockfile
+# Once on setup or if access lapses, set CLOUDFLARE_ACCOUNT_ID and use
+# cf login on macOS or CLOUDFLARE_API_TOKEN with D1 edit permission.
+# Run node connect.mjs and open the printed loopback URL as group admin.
+# The rotating grant stays in D1. Never print or export group_grant.
 node --test test.mjs cell.test.mjs
 node build.mjs
 cf deploy --prebuilt --dry-run

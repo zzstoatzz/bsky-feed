@@ -1,9 +1,8 @@
-//! Only the owner's PDS signing key can grant read access. Pin the public
-//! #atproto key so verification is offline. Refresh on DID key rotation.
+//! Authenticate each request against the current signed group roster.
 const std = @import("std");
 const Ecdsa = std.crypto.sign.ecdsa.EcdsaSecp256k1Sha256;
-const owner = "did:plc:xbtmt2zjwlrfegqvch7fboei";
-const key = std.fmt.hexToBytes;
+pub const owner = "did:plc:xbtmt2zjwlrfegqvch7fboei";
+pub const Member = struct { did: []const u8, key: []const u8 };
 fn eq(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
@@ -19,12 +18,7 @@ fn decode(buf: []u8, raw: []const u8) ![]const u8 {
 }
 
 pub const Access = enum { read, feedback };
-pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access) !void {
-    var pk: [33]u8 = undefined;
-    _ = try key(&pk, "02d21b4f63ba4fe42a32fed2f86f16068b4179a598fbc63cbdd5e337c232b38459");
-    try verify(a, auth, now, access, try Ecdsa.PublicKey.fromSec1(&pk));
-}
-fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, pk: Ecdsa.PublicKey) !void {
+pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, members: []const Member) ![]const u8 {
     if (auth.len > 4096 or !std.mem.startsWith(u8, auth, "Bearer ")) return error.Malformed;
     const token = auth[7..];
     var parts = std.mem.splitScalar(u8, token, '.');
@@ -36,7 +30,7 @@ fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, pk: 
     const claims = try std.json.parseFromSliceLeaky(Claims, a, try decode(&p, parts.next() orelse return error.Malformed), opts);
     const raw = parts.next() orelse return error.Malformed;
     if (parts.next() != null or (try decode(&sig, raw)).len != 64) return error.Malformed;
-    if (!eq(head.alg, "ES256K") or !eq(head.typ, "JWT") or !eq(head.kid, "#atproto") or !eq(claims.iss, owner) or claims.exp <= now or claims.nbf > now or claims.iat > now + 30) return error.Denied;
+    if (!eq(head.alg, "ES256K") or !eq(head.typ, "JWT") or !eq(head.kid, "#atproto") or claims.exp <= now or claims.nbf > now or claims.iat > now + 30) return error.Denied;
     const method = switch (access) {
         .read => "app.bsky.feed.getFeedSkeleton",
         .feedback => @import("feedback.zig").method,
@@ -45,7 +39,16 @@ fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, pk: 
     // zds proxies getFeed to AppView, which forwards the PDS-signed JWT.
     const proxy = access == .read and eq(claims.lxm, "app.bsky.feed.getFeed") and (eq(claims.aud, "did:web:api.bsky.app") or eq(claims.aud, "did:web:api.bsky.app#bsky_appview"));
     if (!direct and !proxy) return error.Denied;
-    try Ecdsa.Signature.fromBytes(sig).verify(token[0 .. token.len - raw.len - 1], pk);
+    for (members) |member| {
+        if (!eq(member.did, claims.iss)) continue;
+        var bytes: [33]u8 = undefined;
+        if (member.key.len != 66) return error.Denied;
+        _ = try std.fmt.hexToBytes(&bytes, member.key);
+        const pk = try Ecdsa.PublicKey.fromSec1(&bytes);
+        try Ecdsa.Signature.fromBytes(sig).verify(token[0 .. token.len - raw.len - 1], pk);
+        return member.did;
+    }
+    return error.Denied;
 }
 
 fn testToken(a: std.mem.Allocator, pair: Ecdsa.KeyPair, claims: Claims) ![]const u8 {
@@ -63,19 +66,20 @@ test "a signed owner read cannot write feedback and an interaction cannot read" 
     defer arena.deinit();
     const a = arena.allocator();
     const pair = try Ecdsa.KeyPair.generateDeterministic(@splat(7));
-    const pk = pair.public_key;
+    const hex = std.fmt.bytesToHex(pair.public_key.toCompressedSec1(), .lower);
+    const pk = &[_]Member{.{ .did = owner, .key = &hex }};
     var c: Claims = .{ .iss = owner, .aud = "did:web:feed.zzstoatzz.io", .lxm = @import("feedback.zig").method, .exp = 150 };
     const write = try testToken(a, pair, c);
-    try verify(a, write, 100, .feedback, pk);
-    try std.testing.expectError(error.Denied, verify(a, write, 100, .read, pk));
-    try std.testing.expectError(error.Denied, verify(a, write, 150, .feedback, pk));
+    _ = try check(a, write, 100, .feedback, pk);
+    try std.testing.expectError(error.Denied, check(a, write, 100, .read, pk));
+    try std.testing.expectError(error.Denied, check(a, write, 150, .feedback, pk));
     c.iss = "did:plc:other";
-    try std.testing.expectError(error.Denied, verify(a, try testToken(a, pair, c), 100, .feedback, pk));
+    try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .feedback, pk));
     c.iss = owner;
     c.aud = "did:web:api.bsky.app";
-    try std.testing.expectError(error.Denied, verify(a, try testToken(a, pair, c), 100, .feedback, pk));
+    try std.testing.expectError(error.Denied, check(a, try testToken(a, pair, c), 100, .feedback, pk));
     c.lxm = "app.bsky.feed.getFeed";
     const read = try testToken(a, pair, c);
-    try verify(a, read, 100, .read, pk);
-    try std.testing.expectError(error.Denied, verify(a, read, 100, .feedback, pk));
+    _ = try check(a, read, 100, .read, pk);
+    try std.testing.expectError(error.Denied, check(a, read, 100, .feedback, pk));
 }

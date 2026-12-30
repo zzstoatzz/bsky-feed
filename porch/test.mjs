@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import worker, {
+  run,
   event,
   upsert,
   reserve,
@@ -63,8 +64,7 @@ test("hard stop survives failure and concurrent reservations", async () => {
   const db = database();
   const spend = db.prepare(reserve);
   db.exec("INSERT INTO budget VALUES('2020-01-01',300,500000)");
-  for (let i = 1; i < dailyCalls; i++)
-    assert.equal(spend.get(dailyCalls, 2000000).calls, i);
+  for (let i = 1; i < dailyCalls; i++) assert.equal(spend.get(dailyCalls, 2000000).calls, i);
   db.exec("UPDATE budget SET milli=0");
   let calls = 0;
   const env = {
@@ -91,15 +91,10 @@ test("hard stop survives failure and concurrent reservations", async () => {
   const now = Date.now;
   try {
     Date.now = () => 86300000;
-    await Promise.all(
-      [1, 2, 3].map(() => classify(env, { body: "test", uri: "x", stamp: 1 })),
-    );
+    await Promise.all([1, 2, 3].map(() => classify(env, { body: "test", uri: "x", stamp: 1 })));
     assert.equal(calls, 1);
     assert.equal(spend.get(dailyCalls, dailyMilli), undefined);
-    const response = await worker.fetch(
-      new Request("https://example.org/classify"),
-      env,
-    );
+    const response = await worker.fetch(new Request("https://example.org/classify"), env);
     assert.equal(response.status, 404);
     assert.equal(calls, 1);
   } finally {
@@ -142,9 +137,7 @@ test("scheduled replay to signed delivery, including duplicate deliveries", asyn
   let deleted = false,
     delivered;
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  env.PUSH_KEY = privateKey
-    .export({ type: "pkcs8", format: "der" })
-    .toString("base64");
+  env.PUSH_KEY = privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
   try {
     Date.now = () => stamp / 1000;
     globalThis.setTimeout = (fn) => timeout(fn, 1);
@@ -160,15 +153,21 @@ test("scheduled replay to signed delivery, including duplicate deliveries", asyn
             Buffer.from(opts.headers["x-porch-signature"], "hex"),
           ),
         );
-        delivered = JSON.parse(opts.body.split("\n")[1]);
+        const update = JSON.parse(opts.body.split("\n")[1]);
+        if (update.members) return Response.json({ active: [did, "second"] });
+        if (update.viewer === "second") {
+          assert.deepEqual(update.posts, []);
+          return new Response("ok");
+        }
+        assert.equal(update.viewer, did);
+        delivered = update.posts;
         return new Response("ok");
       }
       if (url.includes("getFollows"))
-        return Response.json({ follows: [{ did }] });
-      assert.match(
-        url,
-        /^https:\/\/stream\.waow\.tech\/subscribe\?requireHello=true/,
-      );
+        return Response.json({
+          follows: new URL(url).searchParams.get("actor") === "second" ? [] : [{ did }],
+        });
+      assert.match(url, /^https:\/\/stream\.waow\.tech\/subscribe\?requireHello=true/);
       const socket = new EventTarget();
       socket.accept = socket.close = () => {};
       socket.send = (msg) => {
@@ -195,18 +194,15 @@ test("scheduled replay to signed delivery, including duplicate deliveries", asyn
       return { webSocket: socket };
     };
     assert.equal(
-      (await worker.fetch(new Request("https://example.org/snapshot"), env))
-        .status,
+      (await worker.fetch(new Request("https://example.org/snapshot"), env)).status,
       404,
     );
-    await worker.scheduled({}, env);
-    await worker.scheduled({}, env);
+    await run(env, async () => [{ did }, { did: "second" }]);
+    await run(env, async () => [{ did }, { did: "second" }]);
     assert.equal(calls, 1);
-    assert.deepEqual(delivered, [
-      { post: "at://" + did + "/app.bsky.feed.post/abc", stamp },
-    ]);
+    assert.deepEqual(delivered, [{ post: "at://" + did + "/app.bsky.feed.post/abc", stamp }]);
     deleted = true;
-    await worker.scheduled({}, env);
+    await run(env, async () => [{ did }, { did: "second" }]);
     assert.deepEqual(delivered, []);
   } finally {
     globalThis.fetch = old;

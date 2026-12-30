@@ -2,7 +2,19 @@
 const std = @import("std");
 const z = @import("zeldi");
 const feed = @import("feed.zig");
-const snapshot = "porch/v1";
+const authn = @import("owner.zig");
+const Str = []const u8;
+const Update = struct { members: ?[]authn.Member = null, viewer: ?Str = null, posts: ?[]Item = null };
+
+fn namespaced(prefix: Str, did: Str) !Str {
+    return std.mem.concat(z.arena, u8, &.{ prefix, did });
+}
+fn roster() ![]authn.Member {
+    const stamp = try z.get("roster-time") orelse return error.Unavailable;
+    if (z.now() - try std.fmt.parseInt(i64, stamp, 10) > 12 * 60_000) return error.Unavailable;
+    return std.json.parseFromSliceLeaky([]authn.Member, z.arena, try z.get("roster") orelse return error.Unavailable, .{});
+}
+
 const feedback = @import("feedback.zig");
 const Item = feedback.Item;
 const Post = struct { post: []const u8 };
@@ -37,9 +49,23 @@ fn ingest(req: z.Request) !u64 {
     try Ed.Signature.fromBytes(sig).verify(req.body, try Ed.PublicKey.fromBytes(pk));
     if (try z.get("last")) |last| if (stamp <= try std.fmt.parseInt(i64, last, 10)) return error.Stale;
     const body = req.body[nl + 1 ..];
-    _ = try parse(body);
-    try z.put(snapshot, body);
+    const update = try std.json.parseFromSliceLeaky(Update, z.arena, body, .{});
     try z.put("last", req.body[0..nl]);
+    if (update.members) |members| {
+        var active: std.ArrayList(Str) = .empty;
+        for (members) |m| {
+            if (!std.mem.startsWith(u8, m.did, "did:plc:") or m.did.len != 32 or m.key.len != 66) return error.Invalid;
+            if (std.mem.eql(u8, m.did, authn.owner) or (try z.get(try namespaced("active/", m.did))) != null)
+                try active.append(z.arena, m.did);
+        }
+        try z.put("roster", try std.json.Stringify.valueAlloc(z.arena, members, .{}));
+        try z.put("roster-time", req.body[0..nl]);
+        return z.respondJson(200, .{ .active = active.items });
+    }
+    const did = update.viewer orelse return error.Invalid;
+    const page_data = try std.json.Stringify.valueAlloc(z.arena, update.posts orelse return error.Invalid, .{});
+    _ = try parse(page_data);
+    try z.put(try namespaced("page/", did), page_data);
     return z.respond(200, "text/plain", "ok");
 }
 
@@ -49,15 +75,18 @@ export fn on_fetch(ptr: u32, len: u32) u64 {
     const auth = req.header("authorization") orelse "";
     if (auth.len == 0) return denied();
     const writing = std.mem.eql(u8, req.path, feedback.path);
-    @import("owner.zig").check(z.arena, auth, @divTrunc(z.now(), 1000), if (writing) .feedback else .read) catch return denied();
-    if (writing) return interact(req) catch z.respondJson(500, .{ .@"error" = "InternalServerError" });
-    return page(req) catch z.respond(500, "text/plain", "feed unavailable");
+    const members = roster() catch return z.respondJson(503, .{ .@"error" = "Unavailable", .message = "Porch couldn’t check group membership. Please try again in a few minutes." });
+    const did = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), if (writing) .feedback else .read, members) catch return denied();
+    if (writing) return interact(req, did) catch z.respondJson(500, .{ .@"error" = "InternalServerError" });
+    return page(req, did) catch z.respond(500, "text/plain", "feed unavailable");
 }
 fn denied() u64 {
-    return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "Porch is personal to @zzstoatzz.io." });
+    return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "Porch is invite-only. Switch to an account that belongs to trusted.groups.waow.tech." });
 }
 
-fn choiceKey(post: []const u8) ![]const u8 {
+fn choiceKey(did: Str, post: Str) !Str {
+    // Keep existing owner votes and their private review tooling intact.
+    if (!std.mem.eql(u8, did, authn.owner)) return std.mem.concat(z.arena, u8, &.{ "feedback/v2/", did, "/", post });
     return std.mem.concat(z.arena, u8, &.{ "feedback/v1/", post });
 }
 
@@ -65,19 +94,21 @@ fn cutoff() i64 {
     return (z.now() - 72 * 3600000) * 1000;
 }
 
-fn interact(req: z.Request) !u64 {
+fn interact(req: z.Request, did: Str) !u64 {
     if (!std.mem.eql(u8, req.method, "POST")) return denied();
-    const rows = try parse(try z.get(snapshot) orelse "[]");
+    const rows = try parse(try z.get(try namespaced("page/", did)) orelse "[]");
     const votes = feedback.collect(z.arena, req.body, rows, cutoff()) catch return z.respondJson(400, .{ .@"error" = "InvalidRequest" });
     var it = votes.iterator();
     while (it.next()) |vote| {
-        try z.put(try choiceKey(vote.key_ptr.*), @tagName(vote.value_ptr.*));
+        try z.put(try choiceKey(did, vote.key_ptr.*), @tagName(vote.value_ptr.*));
     }
     return z.respond(200, "application/json", "{}");
 }
 
-fn page(req: z.Request) !u64 {
-    const rows = try parse(try z.get(snapshot) orelse "[]");
+fn page(req: z.Request, did: Str) !u64 {
+    const rows = try parse(try z.get(try namespaced("page/", did)) orelse "[]");
+    const active = try namespaced("active/", did);
+    if (try z.get(active) == null) try z.put(active, "1");
     const limit = feed.parseLimit(req.param("limit"));
     const cursor = feed.parseCursor(req.param("cursor")) catch return z.respond(400, "text/plain", "invalid cursor");
     var posts: [feed.max_limit]Post = undefined;
@@ -91,7 +122,7 @@ fn page(req: z.Request) !u64 {
             .start => {},
             .at => |c| if (row.stamp > c.indexed_at_ms or (row.stamp == c.indexed_at_ms and std.mem.order(u8, row.post, c.cid) != .lt)) continue,
         }
-        if (try z.get(try choiceKey(row.post))) |choice| if (std.mem.eql(u8, choice, "less")) continue;
+        if (try z.get(try choiceKey(did, row.post))) |choice| if (std.mem.eql(u8, choice, "less")) continue;
         if (n == limit) {
             const next = try std.fmt.allocPrint(z.arena, "{d}::{s}", .{ last, posts[n - 1].post });
             return z.respondJson(200, .{ .feed = posts[0..n], .cursor = next });
