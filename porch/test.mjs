@@ -183,4 +183,23 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
     tick();
     assert.equal(calls, 2);
   }
+
+  // Equal counts can mask a shared-page bug. Check exact membership and order.
+  const shared = "did:plc:" + "d".repeat(24);
+  put("graph/" + owner, [did, shared]);
+  put("graph/" + b, [owner, shared]);
+  const kept = (author, age) => {
+    const uri = "at://" + author + "/app.bsky.feed.post/kept";
+    put("post/" + uri, { uri, did: author, stamp: now * 1000 - age, decision: "keep" });
+    return uri;
+  };
+  const common = kept(shared, 1);
+  const onlyA = kept(did, 2);
+  const onlyB = kept(owner, 3);
+  put("dirty", 1);
+  tick();
+  const posts = (viewer) => get("page/" + viewer).map((row) => row.post);
+  assert.deepEqual(posts(owner), [common, onlyA]);
+  assert.deepEqual(posts(b), [common, onlyB]);
+  assert.equal(calls, 2);
 });
