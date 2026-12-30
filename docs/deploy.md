@@ -117,7 +117,8 @@ key in [rosy.zig](../cells/rosy.zig) or the group KEM key in
   reservation. Earlier posts remain available. Limits reset at midnight UTC.
 - **Unexpected usage** — The cell reserves 20 neurons per call and releases
   unused capacity on metered responses. Failed or unmetered calls keep the
-  full reservation. Recheck [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+  full reservation. After a failed dispatch the cell waits a minute before
+  retrying. Consecutive failures double the wait up to 15 minutes. Recheck [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)
   and reservation size when changing models or prompt limits.
 
 The publisher can check `GET /porch/review` with a service JWT scoped to

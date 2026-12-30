@@ -194,6 +194,11 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   tick();
   assert.equal(calls, 2);
   assert.equal(get("budget").milli, 20650);
+  assert.equal(get("inference-retry"), now + 60000);
+  tick();
+  assert.equal(calls, 2);
+  // Isolate the pacing checks from the failure cooldown.
+  kv.delete("inference-retry");
   for (const [count, milli] of [
     [300, 2500000],
     [50, 2480001],
@@ -255,6 +260,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   const decision = (author, key) => get("post/at://" + author + "/app.bsky.feed.post/" + key).decision;
   tick();
   assert.equal(decision(owner, "prior1"), "keep");
+  assert.ok(!kv.has("inference-delay") && !kv.has("inference-retry"));
   tick();
   assert.equal(decision(owner, "prior2"), "keep");
   assert.equal(get("starter/" + b), 0);
@@ -283,4 +289,13 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   calls = 0;
   tick();
   assert.deepEqual(get("budget"), { day: day + 1, calls: 1, milli: 650 });
+  fail = true;
+  event("timeout");
+  tick();
+  now += 60000;
+  tick();
+  assert.equal(calls, 3);
+  assert.equal(get("inference-retry"), now + 120000);
+  tick();
+  assert.equal(calls, 3);
 });

@@ -151,7 +151,7 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
     const elapsed = @mod(now, day);
-    if (elapsed > last_dispatch) return;
+    if (elapsed > last_dispatch or now < try t.num("inference-retry")) return;
     var b = try decode(Budget, try z.get("budget") orelse return error.NoBudget);
     const today = @divFloor(now, day);
     if (b.day > today) return;
@@ -164,12 +164,18 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     const key = try fmt("post/{s}", .{row.uri});
     try z.put("budget", try json(b));
     try z.put(key, try json(row.*));
+    // Persist the retry delay with the charge, including if the host aborts a fetch.
+    const delay = @min(900_000, @max(60_000, 2 * try t.num("inference-delay")));
+    try t.number("inference-delay", delay);
+    try t.number("inference-retry", now + delay);
     try z.commit();
     const token = try z.get("inference") orelse return error.NotConnected;
     const res = try z.fetch(.{ .method = "POST", .url = "https://porch-granite.n8-3e9.workers.dev/classify", .headers = &.{ .{ .name = "authorization", .value = try fmt("Bearer {s}", .{token}) }, .{ .name = "content-type", .value = "text/plain; charset=utf-8" } }, .body = row.body.? });
     if (res.status != 200) return error.InferenceUnavailable;
     const result = try decode(struct { decision: Decision, milli: i64 }, res.body);
     if (result.milli <= 0 or result.milli > 1000000 or result.decision == .pending or result.decision == .removed) return error.InvalidResult;
+    try z.del("inference-retry");
+    try z.del("inference-delay");
     b.milli += result.milli - reservation;
     try z.put("budget", try json(b));
     row.decision = result.decision;
