@@ -98,8 +98,14 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
       },
       kv_scan(p, n, q, m, limit, flags, o, c) {
         const items = [Buffer.from([0])];
-        for (const [k, v] of kv)
+        // Force partial host pages even when the guest requests a higher limit.
+        let count = 0;
+        for (const [k, v] of [...kv].sort(([x], [y]) => (x < y ? -1 : 1)))
           if (k >= str(p, n) && k < str(q, m)) {
+            if (++count > 2) {
+              items[0][0] = 1;
+              break;
+            }
             const l = Buffer.alloc(8);
             l.writeUInt32LE(k.length);
             l.writeUInt32LE(v.length, 4);

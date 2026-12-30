@@ -167,10 +167,18 @@ fn newer(_: void, x: Item, y: Item) bool {
     if (x.stamp != y.stamp) return x.stamp > y.stamp;
     return std.mem.order(u8, x.post, y.post) == .gt;
 }
-fn entries() ![]const z.Entry {
-    const scan = try z.scan(.{ .start = "post/", .end = "post0", .limit = 30000 });
-    if (scan.more) return error.Capacity;
-    return scan.entries;
+// The host can return a partial page even below the requested row limit.
+fn entries(prefix: Str, end: Str) ![]const z.Entry {
+    var list: std.ArrayList(z.Entry) = .empty;
+    var from = prefix;
+    while (true) {
+        const page = try z.scan(.{ .start = from, .end = end, .limit = 512 });
+        try list.appendSlice(a, page.entries);
+        if (!page.more) return list.items;
+        if (page.entries.len == 0) return error.EmptyScanPage;
+        // kv_scan starts inclusively. Advance past this exact key, retaining extensions.
+        from = try std.mem.concat(a, u8, &.{ page.entries[page.entries.len - 1].key, "\x00" });
+    }
 }
 const lookback = 15 * 60000;
 const Starter = struct { graph: Set, end: i64, key: Str, left: i64, best: ?Row = null };
@@ -226,7 +234,7 @@ fn build(users: []Viewer) !void {
     const starters = try backfill(users);
     var kept: std.ArrayList(Row) = .empty;
     var candidate: ?Row = null;
-    for (try entries()) |entry| {
+    for (try entries("post/", "post0")) |entry| {
         const r = try decode(Row, entry.value);
         if (!all.contains(r.did) or r.stamp < (z.now() - if (r.decision == .pending or r.decision == .removed) @as(i64, day) else 3 * day) * 1000) {
             try z.del(entry.key);
@@ -333,17 +341,16 @@ pub fn review() !u64 {
     const graph_set = try set(try z.get("graph/" ++ auth.owner) orelse "[]");
     const Summary = struct { uri: Str, stamp: i64, decision: Decision };
     var rows: std.ArrayList(Summary) = .empty;
-    for (try entries()) |entry| {
+    for (try entries("post/", "post0")) |entry| {
         const r = try decode(Row, entry.value);
         if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision });
     }
     // Review the publisher's own choices without reading the shared journal.
     const prefix = "feedback/v1/";
-    const choices = try z.scan(.{ .start = prefix, .end = "feedback/v10", .limit = 30000 });
-    if (choices.more) return error.Capacity;
+    const choices = try entries(prefix, "feedback/v10");
     const Vote = struct { hash: Str, choice: Str };
     var votes: std.ArrayList(Vote) = .empty;
-    for (choices.entries) |entry| {
+    for (choices) |entry| {
         var digest: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(entry.key[prefix.len..], &digest, .{});
         try votes.append(a, .{ .hash = try fmt("{x}", .{digest}), .choice = entry.value });
