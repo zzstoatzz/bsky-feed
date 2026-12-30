@@ -54,8 +54,9 @@ request invokes inference. Pending text stays in D1 until decided or pruned.
 The Porch generator record sets `acceptsInteractions` to true. From the post
 menu in Porch, Bluesky sends a batch through the viewer’s PDS to
 `app.bsky.feed.sendInteractions` on the feed host. Cellar requires a valid
-member signature for that method and audience, plus the exact Porch feed URI
-in the body. A token that reads the feed cannot submit feedback.
+member signature for that method and audience, plus the exact Porch feed URI.
+For clients like Parfait that omit the feed URI, only items that echo
+Porch’s feedContext are eligible. A conflicting URI rejects the batch. A token that reads the feed cannot submit feedback.
 
 Only explicit `requestLess` and `requestMore` events for posts in the current
 72-hour snapshot count. Views, likes, other events and tracking fields are

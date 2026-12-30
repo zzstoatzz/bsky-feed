@@ -17,7 +17,7 @@ fn roster() ![]authn.Member {
 
 const feedback = @import("feedback.zig");
 const Item = feedback.Item;
-const Post = struct { post: []const u8 };
+const Post = struct { post: []const u8, feedContext: Str = feedback.context };
 
 export fn on_start(_: u32, _: u32) i32 {
     return 0;
