@@ -110,10 +110,11 @@ key in [rosy.zig](../cells/rosy.zig) or the group KEM key in
   The roster currently supports one page of 50 PLC accounts with
   secp256k1 signing keys.
 - **Feed stopped advancing** — Check the Jetstream cursor and daily budget.
-  Outages over an hour can leave gaps. rosy releases capacity every five
-  minutes. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u3esixc224)
-  appears only when the daily call limit is reached or another reservation
-  won’t fit. Earlier posts remain available. Limits reset at midnight UTC.
+  Outages over an hour can leave gaps. rosy starts with 60 neurons and
+  gradually releases the rest of its shared 2,500-neuron daily budget.
+  The call count is informational. The [limit notice](https://bsky.app/profile/alt.zzstoatzz.io/post/3n5u3esixc224)
+  appears only when the remaining daily budget cannot cover another
+  reservation. Earlier posts remain available. Limits reset at midnight UTC.
 - **Unexpected usage** — The cell reserves 20 neurons per call and releases
   unused capacity on metered responses. Failed or unmetered calls keep the
   full reservation. Recheck [pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)

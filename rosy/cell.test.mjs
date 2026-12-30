@@ -98,7 +98,9 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const budget = (calls, milli, day = today) =>
     kv.set("budget", JSON.stringify({ day, calls, milli }));
   const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
-  budget(300, 0);
+  budget(300, 1000000);
+  assert.ok(!page(b.token(read)).includes(notice));
+  budget(950, 2500000);
   assert.match(page(stranger.token(read)), /^401/);
   const first = req("GET /xrpc/" + read + "?limit=1\nauthorization: " + b.token(read) + "\n\n");
   assert.ok(first.includes(notice));
@@ -106,11 +108,11 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const cursor = first.match(/"cursor":"([^"]+)"/)[1];
   const next = req("GET /xrpc/" + read + "?limit=1&cursor=" + cursor + "\nauthorization: " + b.token(read) + "\n\n");
   assert.ok(next.includes(post) && !next.includes(notice));
-  budget(1, 980001);
+  budget(1, 2480001);
   assert.ok(page(b.token(read)).includes(notice));
-  budget(1, 980000);
+  budget(1, 2480000);
   assert.ok(!page(b.token(read)).includes(notice));
-  budget(300, 1000000, today - 1);
+  budget(950, 2500000, today - 1);
   assert.ok(!page(b.token(read)).includes(notice));
   const less = (token) =>
     req(

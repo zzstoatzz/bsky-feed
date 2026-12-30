@@ -134,24 +134,29 @@ fn graph(did: Str) !void {
 }
 const Budget = struct { day: i64, calls: i64, milli: i64 };
 const reservation = 20_000;
-const daily_milli = 1_000_000;
-const daily_calls = 300;
+// Shared across all members. Calls remain a usage metric only.
+const daily_milli = 2_500_000;
+const opening_milli = 60_000;
+const last_dispatch = day - 60_000;
+fn allowance(elapsed: i64) i64 {
+    // Release continuously, carrying unused capacity forward within the UTC day.
+    return opening_milli + @divFloor((daily_milli - opening_milli) * @min(elapsed, last_dispatch), last_dispatch);
+}
 pub const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
 pub fn exhausted() !bool {
     const b = try decode(Budget, try z.get("budget") orelse return false);
-    return b.day == @divFloor(z.now(), day) and (b.calls >= daily_calls or b.milli + reservation > daily_milli);
+    return b.day == @divFloor(z.now(), day) and b.milli + reservation > daily_milli;
 }
 fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
     const elapsed = @mod(now, day);
-    if (elapsed > day - 60000) return;
+    if (elapsed > last_dispatch) return;
     var b = try decode(Budget, try z.get("budget") orelse return error.NoBudget);
     const today = @divFloor(now, day);
     if (b.day > today) return;
     if (b.day < today) b = .{ .day = today, .calls = 0, .milli = 0 };
-    const slot = @divFloor(elapsed, 300000);
-    if (b.calls >= 12 + @divFloor((daily_calls - 12) * slot, 287) or b.milli + reservation > 60_000 + @divFloor((daily_milli - 60_000) * slot, 287)) return;
+    if (b.milli + reservation > allowance(elapsed)) return;
     b.calls += 1;
     b.milli += reservation;
     row.attempts += 1;

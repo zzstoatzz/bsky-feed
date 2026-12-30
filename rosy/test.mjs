@@ -195,9 +195,9 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   assert.equal(calls, 2);
   assert.equal(get("budget").milli, 20650);
   for (const [count, milli] of [
-    [300, 0],
-    [50, 999000],
-    [200, 0],
+    [300, 2500000],
+    [50, 2480001],
+    [200, 50000],
   ]) {
     if (count === 200) {
       now = day * 86400000 + 50000;
@@ -248,7 +248,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   tick();
   assert.equal(calls, 2); // still catching up
   event("fresh");
-  put("budget", { day, calls: 300, milli: 20650 });
+  put("budget", { day, calls: 300, milli: 2500000 });
   tick();
   assert.equal(get("starter/" + b), 2);
   put("budget", { day, calls, milli: 20650 });
@@ -263,4 +263,24 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   assert.equal(decision(owner, "prior3"), "pending");
   assert.equal(reconnects, 2);
   assert.equal(calls, 5);
+
+  // At the last dispatch instant, a full reservation fits even past 300 calls.
+  now = (day + 1) * 86400000 - 60000;
+  put("roster-time", now);
+  for (const viewer of [owner, b]) put("refresh/" + viewer, now + 3600000);
+  calls = 300;
+  put("budget", { day, calls, milli: 2480001 });
+  tick();
+  assert.equal(calls, 300);
+  put("budget", { day, calls, milli: 2480000 });
+  tick();
+  assert.equal(calls, 301);
+  assert.equal(get("budget").milli, 2480650);
+  event("next");
+  tick();
+  assert.equal(calls, 301);
+  now += 60000;
+  calls = 0;
+  tick();
+  assert.deepEqual(get("budget"), { day: day + 1, calls: 1, milli: 650 });
 });
