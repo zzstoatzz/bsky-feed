@@ -112,7 +112,11 @@ fn interact(req: z.Request, did: Str) !u64 {
 fn page(req: z.Request, did: Str) !u64 {
     const rows = try parse(try z.get(try namespaced("page/", did)) orelse "[]");
     const active = try namespaced("active/", did);
-    if (try z.get(active) == null) try z.put(active, "1");
+    if (try z.get(active) == null) {
+        try z.put(active, "1");
+        // Start building this member's first page immediately after returning.
+        z.setAlarm(z.now() + 1);
+    }
     const limit = feed.parseLimit(req.param("limit"));
     const cursor = feed.parseCursor(req.param("cursor")) catch return z.respond(400, "text/plain", "invalid cursor");
     var posts: [feed.max_limit]Post = undefined;

@@ -39,6 +39,7 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
     ["roster-time", String(now)],
     ["roster", JSON.stringify([a.member, b.member])],
   ]);
+  let activations = 0;
   const bytes = () => Buffer.from(cell.memory.buffer);
   const str = (p, n) => bytes().toString("utf8", p, p + n);
   const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/porch.wasm"), {
@@ -53,7 +54,7 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
       },
       kv_scan: assert.fail,
       subscribe: assert.fail,
-      set_alarm: assert.fail,
+      set_alarm() { activations++; },
       fetch: assert.fail,
       fetch_read: assert.fail,
       kv_get(p, n, o, cap) {
@@ -82,6 +83,10 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   assert.equal(kv.size, 2);
   assert.match(page(b.token(read)), /"feed":\[\]/);
   assert.equal(kv.get("active/" + other), "1");
+  assert.match(page(b.token(read)), /"feed":\[\]/);
+  assert.equal(activations, 1);
+  for (const t of [a.token(read), b.token("io.zzstoatzz.porch.review")])
+    assert.match(req("GET /porch/review\nauthorization: " + t + "\n\n"), /^401/);
   const post = "at://" + owner + "/app.bsky.feed.post/shared";
   const rows = [{ post, stamp: now * 1000 }];
   kv.set(

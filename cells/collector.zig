@@ -279,6 +279,17 @@ pub fn review() !u64 {
         const r = try decode(Row, entry.value);
         if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision });
     }
-    const body = try json(.{ .rows = rows.items, .tick = try t.num("tick"), .cursor = try t.num("cursor"), .roster = try t.num("roster-time"), .refresh = try t.num("refresh/" ++ auth.owner), .budget = try decode(Budget, try z.get("budget") orelse return error.NoBudget), .last_fault = try z.get("fault"), .fault_time = try t.num("fault-time") });
+    // Review the publisher's own choices without reading the shared journal.
+    const prefix = "feedback/v1/";
+    const choices = try z.scan(.{ .start = prefix, .end = "feedback/v10", .limit = 30000 });
+    if (choices.more) return error.Capacity;
+    const Vote = struct { hash: Str, choice: Str };
+    var votes: std.ArrayList(Vote) = .empty;
+    for (choices.entries) |entry| {
+        var digest: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(entry.key[prefix.len..], &digest, .{});
+        try votes.append(a, .{ .hash = try fmt("{x}", .{digest}), .choice = entry.value });
+    }
+    const body = try json(.{ .votes = votes.items, .rows = rows.items, .tick = try t.num("tick"), .cursor = try t.num("cursor"), .roster = try t.num("roster-time"), .refresh = try t.num("refresh/" ++ auth.owner), .budget = try decode(Budget, try z.get("budget") orelse return error.NoBudget), .last_fault = try z.get("fault"), .fault_time = try t.num("fault-time") });
     return z.respondHeaders(200, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" } }, body);
 }

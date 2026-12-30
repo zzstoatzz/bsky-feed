@@ -40,7 +40,8 @@ issuer, method, audience, expiration and signature of the service JWT.
 ### What each member sees
 
 The first authenticated read activates a member’s graph. The publisher
-is active while a member. A new page can start empty. Porch refreshes
+is active while a member. An alarm starts the graph immediately. If the
+first page is empty, refresh after a minute. Porch refreshes
 `app.bsky.graph.getFollows` hourly via the public Bluesky AppView, one page
 per alarm. This supplies outgoing follows and author labels. Constellation
 indexes backlinks in the opposite direction. Only a completed refresh
@@ -126,5 +127,6 @@ secrets, or private store. Only the local setup needs Node.
 The publisher can inspect current health, budget and finalized decisions
 for their own follows at `GET /porch/review` with a dedicated service JWT
 for `io.zzstoatzz.porch.review`. A feed read token cannot use it. The
-endpoint returns no votes, post bodies, credentials or other viewers’ graphs.
+endpoint includes the publisher’s own votes keyed by SHA-256 of each post URI.
+It excludes post bodies, credentials and other viewers’ votes and graphs.
 See [deploy.md](deploy.md) for Cellar rollout.
