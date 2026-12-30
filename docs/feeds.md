@@ -13,6 +13,8 @@ checks that on one sqlite file.
 
 ## Porch
 
+![Porch architecture. A scheduled Worker sends signed snapshots to Cellar. The owner reads through AppView and sends votes through the PDS to a private store on Cellar.](porch.svg)
+
 Porch is a personal feed for zzstoatzz.io. Only the feed listing is public.
 The cell verifies a short-lived PDS service JWT with the owner's pinned
 #atproto signing key. It checks issuer, audience, expiry and method, including
@@ -35,6 +37,25 @@ There is no public Worker endpoint. Cellar verifies the signature against
 the public key in cells/porch.zig, rejects stale or repeated updates and
 serves the last good snapshot for up to 72 hours from each post. No read
 request invokes inference. Pending text stays in D1 until decided or pruned.
+
+### Show Less and Show More
+
+The Porch generator record sets `acceptsInteractions` to true. From the post
+menu in Porch, Bluesky sends a batch through the owner’s PDS to
+`app.bsky.feed.sendInteractions` on the feed host. Cellar requires a valid
+owner signature for that method and audience, plus the exact Porch feed URI
+in the body. A token that reads the feed cannot submit feedback.
+
+Only explicit `requestLess` and `requestMore` events for posts in the current
+72-hour snapshot count. Views, likes, other events and tracking fields are
+ignored. A vote replaces the previous choice under `feedback/v1/<post URI>`
+in the Porch cell’s private store, which follows Cellar’s normal backup policy.
+There is no feedback export route. The Worker and Granite never receive votes.
+
+**Show Less** removes that post on the next fetch, even after a snapshot
+refresh. **Show More** saves a positive example and reverses a hide. The feed
+stays chronological. These examples are for later prompt evaluation. They
+do not automatically change the model, suppress an author or spend neurons.
 
 ### Limits
 

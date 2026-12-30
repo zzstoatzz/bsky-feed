@@ -18,12 +18,13 @@ fn decode(buf: []u8, raw: []const u8) ![]const u8 {
     return buf[0..n];
 }
 
-pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64) !void {
+pub const Access = enum { read, feedback };
+pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access) !void {
     var pk: [33]u8 = undefined;
     _ = try key(&pk, "02d21b4f63ba4fe42a32fed2f86f16068b4179a598fbc63cbdd5e337c232b38459");
-    try verify(a, auth, now, try Ecdsa.PublicKey.fromSec1(&pk));
+    try verify(a, auth, now, access, try Ecdsa.PublicKey.fromSec1(&pk));
 }
-fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, pk: Ecdsa.PublicKey) !void {
+fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, pk: Ecdsa.PublicKey) !void {
     if (auth.len > 4096 or !std.mem.startsWith(u8, auth, "Bearer ")) return error.Malformed;
     const token = auth[7..];
     var parts = std.mem.splitScalar(u8, token, '.');
@@ -36,9 +37,45 @@ fn verify(a: std.mem.Allocator, auth: []const u8, now: i64, pk: Ecdsa.PublicKey)
     const raw = parts.next() orelse return error.Malformed;
     if (parts.next() != null or (try decode(&sig, raw)).len != 64) return error.Malformed;
     if (!eq(head.alg, "ES256K") or !eq(head.typ, "JWT") or !eq(head.kid, "#atproto") or !eq(claims.iss, owner) or claims.exp <= now or claims.nbf > now or claims.iat > now + 30) return error.Denied;
-    const direct = eq(claims.lxm, "app.bsky.feed.getFeedSkeleton") and (eq(claims.aud, "did:web:feed.zzstoatzz.io") or eq(claims.aud, "did:web:feed.zzstoatzz.io#bsky_fg"));
+    const method = switch (access) {
+        .read => "app.bsky.feed.getFeedSkeleton",
+        .feedback => @import("feedback.zig").method,
+    };
+    const direct = eq(claims.lxm, method) and (eq(claims.aud, "did:web:feed.zzstoatzz.io") or eq(claims.aud, "did:web:feed.zzstoatzz.io#bsky_fg"));
     // zds proxies getFeed to AppView, which forwards the PDS-signed JWT.
-    const proxy = eq(claims.lxm, "app.bsky.feed.getFeed") and (eq(claims.aud, "did:web:api.bsky.app") or eq(claims.aud, "did:web:api.bsky.app#bsky_appview"));
+    const proxy = access == .read and eq(claims.lxm, "app.bsky.feed.getFeed") and (eq(claims.aud, "did:web:api.bsky.app") or eq(claims.aud, "did:web:api.bsky.app#bsky_appview"));
     if (!direct and !proxy) return error.Denied;
     try Ecdsa.Signature.fromBytes(sig).verify(token[0 .. token.len - raw.len - 1], pk);
+}
+
+fn testToken(a: std.mem.Allocator, pair: Ecdsa.KeyPair, claims: Claims) ![]const u8 {
+    const encoder = std.base64.url_safe_no_pad.Encoder;
+    const json = try std.json.Stringify.valueAlloc(a, claims, .{});
+    const payload = encoder.encode(try a.alloc(u8, encoder.calcSize(json.len)), json);
+    const msg = try std.mem.concat(a, u8, &.{ "eyJhbGciOiJFUzI1NksifQ.", payload });
+    const sig = (try pair.sign(msg, null)).toBytes();
+    var buf: [128]u8 = undefined;
+    return std.mem.concat(a, u8, &.{ "Bearer ", msg, ".", encoder.encode(&buf, &sig) });
+}
+
+test "a signed owner read cannot write feedback and an interaction cannot read" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pair = try Ecdsa.KeyPair.generateDeterministic(@splat(7));
+    const pk = pair.public_key;
+    var c: Claims = .{ .iss = owner, .aud = "did:web:feed.zzstoatzz.io", .lxm = @import("feedback.zig").method, .exp = 150 };
+    const write = try testToken(a, pair, c);
+    try verify(a, write, 100, .feedback, pk);
+    try std.testing.expectError(error.Denied, verify(a, write, 100, .read, pk));
+    try std.testing.expectError(error.Denied, verify(a, write, 150, .feedback, pk));
+    c.iss = "did:plc:other";
+    try std.testing.expectError(error.Denied, verify(a, try testToken(a, pair, c), 100, .feedback, pk));
+    c.iss = owner;
+    c.aud = "did:web:api.bsky.app";
+    try std.testing.expectError(error.Denied, verify(a, try testToken(a, pair, c), 100, .feedback, pk));
+    c.lxm = "app.bsky.feed.getFeed";
+    const read = try testToken(a, pair, c);
+    try verify(a, read, 100, .read, pk);
+    try std.testing.expectError(error.Denied, verify(a, read, 100, .feedback, pk));
 }

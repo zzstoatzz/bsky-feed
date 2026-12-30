@@ -3,7 +3,8 @@ const std = @import("std");
 const z = @import("zeldi");
 const feed = @import("feed.zig");
 const snapshot = "porch/v1";
-const Item = struct { post: []const u8, stamp: i64 };
+const feedback = @import("feedback.zig");
+const Item = feedback.Item;
 const Post = struct { post: []const u8 };
 
 export fn on_start(_: u32, _: u32) i32 {
@@ -47,11 +48,32 @@ export fn on_fetch(ptr: u32, len: u32) u64 {
     if (std.mem.eql(u8, req.path, "/porch/ingest")) return ingest(req) catch z.respond(403, "text/plain", "denied");
     const auth = req.header("authorization") orelse "";
     if (auth.len == 0) return denied();
-    @import("owner.zig").check(z.arena, auth, @divTrunc(z.now(), 1000)) catch return denied();
+    const writing = std.mem.eql(u8, req.path, feedback.path);
+    @import("owner.zig").check(z.arena, auth, @divTrunc(z.now(), 1000), if (writing) .feedback else .read) catch return denied();
+    if (writing) return interact(req) catch z.respondJson(500, .{ .@"error" = "InternalServerError" });
     return page(req) catch z.respond(500, "text/plain", "feed unavailable");
 }
 fn denied() u64 {
     return z.respondJson(401, .{ .@"error" = "AuthenticationRequired", .message = "Porch is personal to @zzstoatzz.io." });
+}
+
+fn choiceKey(post: []const u8) ![]const u8 {
+    return std.mem.concat(z.arena, u8, &.{ "feedback/v1/", post });
+}
+
+fn cutoff() i64 {
+    return (z.now() - 72 * 3600000) * 1000;
+}
+
+fn interact(req: z.Request) !u64 {
+    if (!std.mem.eql(u8, req.method, "POST")) return denied();
+    const rows = try parse(try z.get(snapshot) orelse "[]");
+    const votes = feedback.collect(z.arena, req.body, rows, cutoff()) catch return z.respondJson(400, .{ .@"error" = "InvalidRequest" });
+    var it = votes.iterator();
+    while (it.next()) |vote| {
+        try z.put(try choiceKey(vote.key_ptr.*), @tagName(vote.value_ptr.*));
+    }
+    return z.respond(200, "application/json", "{}");
 }
 
 fn page(req: z.Request) !u64 {
@@ -61,13 +83,15 @@ fn page(req: z.Request) !u64 {
     var posts: [feed.max_limit]Post = undefined;
     var n: usize = 0;
     var last: i64 = 0;
+    const earliest = cutoff();
     for (rows) |row| {
-        if (row.stamp < (z.now() - 72 * 3600000) * 1000) break;
+        if (row.stamp < earliest) break;
         switch (cursor) {
             .eof => break,
             .start => {},
             .at => |c| if (row.stamp > c.indexed_at_ms or (row.stamp == c.indexed_at_ms and std.mem.order(u8, row.post, c.cid) != .lt)) continue,
         }
+        if (try z.get(try choiceKey(row.post))) |choice| if (std.mem.eql(u8, choice, "less")) continue;
         if (n == limit) {
             const next = try std.fmt.allocPrint(z.arena, "{d}::{s}", .{ last, posts[n - 1].post });
             return z.respondJson(200, .{ .feed = posts[0..n], .cursor = next });

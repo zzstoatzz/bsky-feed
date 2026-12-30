@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="638" viewBox="0 0 1000 638" role="img" aria-labelledby="title desc">
+  <title id="title">Porch architecture</title>
+  <desc id="desc">A scheduled Worker selects public posts and pushes a signed snapshot to Cellar. Bluesky reads the snapshot through AppView. The owner's PDS sends explicit feedback directly to Cellar, which keeps the choices private.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#33695e"/></marker>
+    <marker id="vote" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#a94c25"/></marker>
+    <style>
+      text { font-family: 'Helvetica Neue',Arial,sans-serif; fill:#193d36 }
+      .cap { font-size:14px; font-weight:700; letter-spacing:1.8px }
+      .name { font-size:21px; font-weight:700 }
+      .body { font-size:17px }
+      .box { fill:#fffefa; stroke:#b6c9bd; stroke-width:1.5 }
+      .route { fill:none; stroke:#33695e; stroke-width:2.4; marker-end:url(#arrow) }
+      .feedback { fill:none; stroke:#a94c25; stroke-width:2.4; marker-end:url(#vote) }
+      .rust { fill:#98421e }
+    </style>
+  </defs>
+  <rect width="1000" height="638" rx="20" fill="#f8f6ef"/>
+  <text x="34" y="55" style="font:italic 42px Georgia,serif">Porch</text>
+  <text x="170" y="52" class="name">How posts and feedback travel</text>
+  <text x="34" y="101" class="cap">PUBLIC INPUTS</text>
+  <text x="350" y="101" class="cap">CLOUDFLARE · EVERY 5 MIN</text>
+  <rect class="box" x="34" y="119" width="246" height="154" rx="12"/>
+  <text x="53" y="154" class="name">Bluesky follows</text>
+  <text x="53" y="180" class="body">Refresh hourly</text>
+  <text x="53" y="218" class="name">stream.waow.tech</text>
+  <text x="53" y="244" class="body">Filtered Jetstream replay</text>
+  <path class="route" d="M280 196H344"/>
+  <rect class="box" x="350" y="119" width="266" height="154" rx="12"/>
+  <text x="369" y="154" class="name">Scheduled Worker</text>
+  <text x="369" y="186" class="body">D1 reserves budget</text>
+  <text x="369" y="214" class="body">Granite classifies text</text>
+  <text x="369" y="242" class="body">Worker signs kept IDs</text>
+  <path class="route" d="M616 196H701"/>
+  <rect x="682" y="78" width="288" height="521" rx="18" fill="#dfebe2"/>
+  <text x="706" y="104" class="cap">CELLAR · PORCH</text>
+  <path class="route" d="M681 196H701"/>
+  <rect class="box" x="706" y="119" width="240" height="154" rx="12"/>
+  <text x="724" y="154" class="name">Signed snapshot</text>
+  <text x="724" y="186" class="body">Verify Ed25519</text>
+  <text x="724" y="214" class="body">Keep up to 400 posts</text>
+  <text x="724" y="242" class="body">Expire after 72 hours</text>
+  <path class="route" d="M826 273V331"/>
+  <text x="34" y="320" class="cap">OWNER ONLY</text>
+  <rect class="box" x="34" y="337" width="246" height="234" rx="12"/>
+  <text x="53" y="377" class="name">Bluesky app</text>
+  <text x="53" y="404" class="body">Chronological feed</text>
+  <path d="M53 450H260" stroke="#c6d0c9"/>
+  <text x="53" y="496" class="name rust">Post menu</text>
+  <text x="53" y="523" class="body rust">Show Less / Show More</text>
+  <rect class="box" x="350" y="337" width="266" height="89" rx="12"/>
+  <text x="369" y="374" class="name">AppView</text>
+  <text x="369" y="400" class="body">Loads posts by ID</text>
+  <path class="route" d="M350 382H286"/><path class="route" d="M706 382H622"/>
+  <rect class="box" x="706" y="337" width="240" height="89" rx="12"/>
+  <text x="724" y="374" class="name">Owner feed</text>
+  <text x="724" y="400" class="body">Exclude hidden posts</text>
+  <rect class="box" x="350" y="477" width="266" height="94" rx="12"/>
+  <text x="369" y="514" class="name rust">Owner’s PDS</text>
+  <text x="369" y="542" class="body rust">Signs sendInteractions</text>
+  <path class="feedback" d="M280 522H344"/><path class="feedback" d="M616 522H701"/>
+  <rect x="706" y="477" width="240" height="94" rx="12" fill="#fff3e5" stroke="#c98b66" stroke-width="1.5"/>
+  <text x="724" y="514" class="name rust">Private choices</text>
+  <text x="724" y="542" class="body rust">Post URI + latest vote</text>
+  <path class="feedback" d="M826 477V432"/>
+  <text x="34" y="614" class="body">Cellar verifies the owner’s signature and the requested method on every read and vote.</text>
+</svg>

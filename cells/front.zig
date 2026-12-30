@@ -45,21 +45,35 @@ fn route(req: zeldi.Request) !u64 {
     if (std.mem.eql(u8, path, "/")) return generator.directory(config.hostname, uris);
     if (std.mem.eql(u8, path, "/.well-known/did.json")) return generator.didDocument(config.hostname, service_did);
     if (std.mem.eql(u8, path, "/xrpc/app.bsky.feed.describeFeedGenerator")) return generator.describe(service_did, uris);
+    const feedback = @import("feedback.zig");
+    if (std.mem.eql(u8, path, feedback.path)) {
+        if (!std.mem.eql(u8, req.method, "POST")) return zeldi.respond(405, "text/plain", "POST required");
+        if (req.body.len > feedback.max_bytes) return zeldi.respond(413, "text/plain", "too large");
+        for (config.feeds) |f| {
+            if (std.mem.eql(u8, f.uri, feedback.uri) and std.mem.eql(u8, f.cell, "feed:porch"))
+                return forward(req, f.cell, "POST", req.body);
+        }
+        return zeldi.respond(404, "text/plain", "not found");
+    }
     if (std.mem.eql(u8, path, "/xrpc/app.bsky.feed.getFeedSkeleton")) {
         const uri = req.param("feed") orelse return zeldi.respond(400, "text/plain", "Feed parameter missing");
         for (config.feeds) |f| {
             if (!std.mem.eql(u8, f.uri, uri)) continue;
-            const url = try std.fmt.allocPrint(zeldi.arena, "cell://{s}{s}", .{ f.cell, req.target });
-            const personal = std.mem.eql(u8, f.cell, "feed:porch");
-            const headers = [_]zeldi.Header{.{ .name = "authorization", .value = req.header("authorization") orelse "" }};
-            const res = zeldi.fetch(.{ .url = url, .headers = if (personal) &headers else &.{} }) catch {
-                zeldi.logf("{s} did not answer for {s}", .{ f.cell, f.uri });
-                return zeldi.respond(502, "text/plain", "feed unavailable");
-            };
-            if (personal) return zeldi.respondHeaders(res.status, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" }, .{ .name = "vary", .value = "Authorization" } }, res.body);
-            return zeldi.respond(res.status, res.header("content-type") orelse "application/json", res.body);
+            return forward(req, f.cell, "GET", "");
         }
         return zeldi.respond(400, "text/plain", "Unsupported algorithm");
     }
     return zeldi.respond(404, "text/plain", "not found\n");
+}
+
+fn forward(req: zeldi.Request, cell: []const u8, method: []const u8, body: []const u8) !u64 {
+    const url = try std.fmt.allocPrint(zeldi.arena, "cell://{s}{s}", .{ cell, req.target });
+    const personal = std.mem.eql(u8, cell, "feed:porch");
+    const headers = [_]zeldi.Header{.{ .name = "authorization", .value = req.header("authorization") orelse "" }};
+    const res = zeldi.fetch(.{ .url = url, .method = method, .body = body, .headers = if (personal) &headers else &.{} }) catch {
+        zeldi.logf("{s} did not answer", .{cell});
+        return zeldi.respond(502, "text/plain", "feed unavailable");
+    };
+    if (personal) return zeldi.respondHeaders(res.status, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" }, .{ .name = "vary", .value = "Authorization" } }, res.body);
+    return zeldi.respond(res.status, res.header("content-type") orelse "application/json", res.body);
 }

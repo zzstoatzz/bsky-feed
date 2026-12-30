@@ -69,3 +69,8 @@ test "AtUri.parse wants exactly did, collection, rkey" {
     try std.testing.expectEqual(null, index.AtUri.parse("at://did:plc:x/a/b/c"));
     try std.testing.expectEqual(null, index.AtUri.parse("https://x/a/b"));
 }
+
+test {
+    _ = @import("feedback.zig");
+    _ = @import("owner.zig");
+}
