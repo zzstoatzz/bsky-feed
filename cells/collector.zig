@@ -1,0 +1,284 @@
+//! One shared queue of public posts. Graphs and pages stay per DID.
+const std = @import("std");
+const z = @import("zeldi");
+const auth = @import("owner.zig");
+const t = @import("trusted.zig");
+const Item = @import("feedback.zig").Item;
+const a = z.arena;
+const Str = []const u8;
+const Set = std.StringHashMapUnmanaged(void);
+const fmt = t.fmt;
+const json = t.json;
+const decode = t.decode;
+const hour = 3600000;
+const day = 24 * hour;
+// Cellar supports the empty subscription reconnect request ahead of our pinned guest SDK.
+extern "zeldi" fn subscribe(ptr: [*]const u8, len: u32) i32;
+const stream = "wss://stream.waow.tech/subscribe?wantedCollections=app.bsky.feed.post";
+fn eq(x: Str, y: Str) bool {
+    return std.mem.eql(u8, x, y);
+}
+pub fn start() !void {
+    try z.subscribe(.{ .url = stream, .batch_ms = 3000 });
+    z.setAlarm(z.now() + 1000);
+}
+pub fn connect() !u64 {
+    const cursor = try t.num("cursor");
+    if (cursor == 0) return z.output(stream);
+    return z.output(try fmt(stream ++ "&cursor={d}", .{@max(cursor - 10000000, (z.now() - hour) * 1000)}));
+}
+const Event = struct {
+    did: Str,
+    time_us: i64,
+    kind: Str,
+    commit: ?struct {
+        operation: Str,
+        collection: Str,
+        rkey: Str,
+        record: ?struct {
+            text: Str = "",
+            reply: ?struct {} = null,
+            embed: ?struct { @"$type": Str = "" } = null,
+            labels: ?struct { values: []const struct {} = &.{} } = null,
+        } = null,
+    } = null,
+};
+const Decision = enum { pending, removed, keep, skip, unsure };
+const Row = struct { uri: Str, did: Str, stamp: i64, body: ?Str = null, decision: Decision, attempts: u8 = 0 };
+fn event(line: Str, allowed: Set) !void {
+    // The usual Jetstream encoding starts with the author. Verify it again after parsing.
+    const prefix = "{\"did\":\"";
+    if (std.mem.startsWith(u8, line, prefix)) {
+        const rest = line[prefix.len..];
+        if (std.mem.indexOfScalar(u8, rest, '"')) |end| if (!allowed.contains(rest[0..end])) return;
+    }
+    const e = decode(Event, line) catch return;
+    if (!allowed.contains(e.did) or !eq(e.kind, "commit") or e.time_us < (z.now() - day) * 1000 or e.time_us > (z.now() + 60000) * 1000) return;
+    const c = e.commit orelse return;
+    if (!eq(c.collection, "app.bsky.feed.post") or c.rkey.len == 0 or c.rkey.len > 512 or std.mem.indexOfNone(u8, c.rkey, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._:~") != null) return;
+    const uri = try fmt("at://{s}/app.bsky.feed.post/{s}", .{ e.did, c.rkey });
+    const k = try fmt("post/{s}", .{uri});
+    if (try z.get(k)) |old| if ((try decode(Row, old)).stamp >= e.time_us) return;
+    var row = Row{ .uri = uri, .did = e.did, .stamp = e.time_us, .decision = .removed };
+    if (c.record) |r| {
+        const text = std.mem.trim(u8, r.text, " \r\n\t");
+        if ((eq(c.operation, "create") or eq(c.operation, "update")) and text.len > 0 and text.len <= 650 and r.reply == null and (r.labels == null or r.labels.?.values.len == 0) and (r.embed == null or !std.mem.startsWith(u8, r.embed.?.@"$type", "app.bsky.embed.record"))) {
+            row.body = text;
+            row.decision = .pending;
+        }
+    }
+    try z.put(k, try json(row));
+    try z.put("dirty", "1");
+}
+fn set(raw: Str) !Set {
+    var result: Set = .empty;
+    for (try decode([]const Str, raw)) |did| try result.put(a, did, {});
+    return result;
+}
+pub fn events(chunk: Str, last: bool) !void {
+    if (z.now() - try t.num("roster-time") > 720000) return;
+    const allowed = try set(try z.get("union") orelse return);
+    var lines = std.mem.splitScalar(u8, chunk, '\n');
+    var tail: Str = "";
+    while (lines.next()) |line| if (line.len != 0) {
+        try event(line, allowed);
+        tail = line;
+    };
+    if (last and tail.len != 0) {
+        const end = decode(struct { time_us: i64 }, tail) catch return;
+        if (end.time_us <= z.now() * 1000 + 60000000 and end.time_us > try t.num("cursor") + 30000000) try t.number("cursor", end.time_us);
+    }
+}
+const Viewer = struct { did: Str, graph: Set };
+fn viewers() ![]Viewer {
+    var out: std.ArrayList(Viewer) = .empty;
+    for (try decode([]auth.Member, try z.get("roster") orelse "[]")) |m| {
+        if (!eq(m.did, auth.owner) and try z.get(try fmt("active/{s}", .{m.did})) == null) continue;
+        const raw = try z.get(try fmt("graph/{s}", .{m.did})) orelse "[]";
+        try out.append(a, .{ .did = m.did, .graph = try set(raw) });
+    }
+    return out.items;
+}
+// Fetch one page per alarm. Publish a graph only once its last page arrives.
+fn graph(did: Str) !void {
+    const key = try fmt("building/{s}", .{did});
+    const Partial = struct { cursor: Str, dids: []const Str, started: i64 };
+    var p = try decode(Partial, try z.get(key) orelse "{\"cursor\":\"\",\"dids\":[],\"started\":0}");
+    if (p.started < z.now() - hour) p = .{ .cursor = "", .dids = &.{}, .started = z.now() };
+    const suffix = if (p.cursor.len == 0) "" else try fmt("&cursor={s}", .{try @import("zat").oauth.percentEncodeAlloc(a, p.cursor)});
+    const url = try fmt("https://public.api.bsky.app/xrpc/app.bsky.graph.getFollows?actor={s}&limit=100{s}", .{ did, suffix });
+    const res = try z.fetch(.{ .url = url });
+    if (res.status != 200) return error.GraphUnavailable;
+    const page = try decode(struct { cursor: ?Str = null, follows: []const struct { did: Str, labels: []const struct {} = &.{} } }, res.body);
+    var list: std.ArrayList(Str) = .empty;
+    try list.appendSlice(a, p.dids);
+    for (page.follows) |f| if (f.labels.len == 0) try list.append(a, f.did);
+    if (page.cursor) |c| {
+        if (eq(p.cursor, c) or list.items.len > 25000) return error.InvalidPage;
+        try z.put(key, try json(Partial{ .started = p.started, .cursor = c, .dids = list.items }));
+    } else {
+        try z.put(try fmt("graph/{s}", .{did}), try json(list.items));
+        try t.number(try fmt("refresh/{s}", .{did}), z.now() + hour);
+        try z.del(key);
+        try z.put("dirty", "1");
+    }
+}
+const Budget = struct { day: i64, calls: i64, milli: i64 };
+fn classify(row: *Row) !void {
+    // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
+    const now = z.now();
+    const elapsed = @mod(now, day);
+    if (elapsed > day - 60000) return;
+    var b = try decode(Budget, try z.get("budget") orelse return error.NoBudget);
+    const today = @divFloor(now, day);
+    if (b.day > today) return;
+    if (b.day < today) b = .{ .day = today, .calls = 0, .milli = 0 };
+    const slot = @divFloor(elapsed, 300000);
+    if (b.calls >= 12 + @divFloor(288 * slot, 287) or b.milli + 4000 > 48000 + @divFloor(452000 * slot, 287)) return;
+    b.calls += 1;
+    b.milli += 4000;
+    row.attempts += 1;
+    const key = try fmt("post/{s}", .{row.uri});
+    try z.put("budget", try json(b));
+    try z.put(key, try json(row.*));
+    try z.commit();
+    const token = try z.get("inference") orelse return error.NotConnected;
+    const res = try z.fetch(.{ .method = "POST", .url = "https://porch-granite.n8-3e9.workers.dev/classify", .headers = &.{ .{ .name = "authorization", .value = try fmt("Bearer {s}", .{token}) }, .{ .name = "content-type", .value = "text/plain; charset=utf-8" } }, .body = row.body.? });
+    if (res.status != 200) return error.InferenceUnavailable;
+    const result = try decode(struct { decision: Decision, milli: i64 }, res.body);
+    if (result.milli <= 0 or result.milli > 1000000 or result.decision == .pending or result.decision == .removed) return error.InvalidResult;
+    b.milli += result.milli - 4000;
+    try z.put("budget", try json(b));
+    row.decision = result.decision;
+    row.body = null;
+    try z.put(key, try json(row.*));
+    try z.put("dirty", "1");
+}
+fn newer(_: void, x: Item, y: Item) bool {
+    if (x.stamp != y.stamp) return x.stamp > y.stamp;
+    return std.mem.order(u8, x.post, y.post) == .gt;
+}
+fn entries() ![]const z.Entry {
+    const scan = try z.scan(.{ .start = "post/", .end = "post0", .limit = 30000 });
+    if (scan.more) return error.Capacity;
+    return scan.entries;
+}
+fn build(users: []Viewer) !void {
+    var all: Set = .empty;
+    var ids: std.ArrayList(Str) = .empty;
+    for (users) |user| {
+        var it = user.graph.keyIterator();
+        while (it.next()) |did| if (!(try all.getOrPut(a, did.*)).found_existing) try ids.append(a, did.*);
+    }
+    const combined = try json(ids.items);
+    if (!eq(combined, try z.get("union") orelse "")) {
+        try z.put("union", combined);
+        if (try z.get("replay") != null) {
+            _ = subscribe("".ptr, 0);
+            try z.del("replay");
+        }
+    }
+    var kept: std.ArrayList(Row) = .empty;
+    var candidate: ?Row = null;
+    for (try entries()) |entry| {
+        const r = try decode(Row, entry.value);
+        if (!all.contains(r.did) or r.stamp < (z.now() - if (r.decision == .pending or r.decision == .removed) @as(i64, day) else 3 * day) * 1000) {
+            try z.del(entry.key);
+            continue;
+        }
+        if (r.decision == .keep) try kept.append(a, r);
+        if (r.decision == .pending and r.attempts < 3 and (candidate == null or r.stamp > candidate.?.stamp)) candidate = r;
+    }
+    if (try z.get("dirty") != null) {
+        for (users) |user| {
+            var items: std.ArrayList(Item) = .empty;
+            for (kept.items) |r| if (user.graph.contains(r.did)) try items.append(a, .{ .post = r.uri, .stamp = r.stamp });
+            std.mem.sort(Item, items.items, {}, newer);
+            try z.put(try fmt("page/{s}", .{user.did}), try json(items.items[0..@min(400, items.items.len)]));
+        }
+        try z.del("dirty");
+    }
+    if (candidate) |*r| try classify(r);
+}
+pub fn alarm() !i64 {
+    const now = z.now();
+    if (try z.get("grant") == null) return 30000;
+    const age = now - try t.num("roster-time");
+    if (now >= try t.num("check") and (age >= 300000 or try z.get("verify") != null)) {
+        const done = t.step() catch |err| {
+            const delay = @min(300000, @max(30000, 2 * try t.num("backoff")));
+            try t.number("backoff", delay);
+            try t.number("check", now + delay);
+            return err;
+        };
+        if (done) {
+            try z.put("dirty", "1");
+            try t.number("backoff", 0);
+        }
+        return 1500;
+    }
+    if (age > 720000) return 15000;
+    const users = try viewers();
+    for (users) |v| {
+        const next = try fmt("refresh/{s}", .{v.did});
+        if (try t.num(next) <= now) {
+            graph(v.did) catch |err| {
+                try t.number(next, now + 300000);
+                return err;
+            };
+            return 1500;
+        }
+    }
+    try build(users);
+    try t.number("tick", now);
+    return if (try z.get("dirty") != null) 3000 else 30000;
+}
+pub const Seed = struct {
+    grant: t.Session,
+    entropy: Str,
+    inference: Str,
+    budget: Budget,
+    cursor: i64,
+    viewers: []const struct { did: Str, follows: Str, refreshed: i64 },
+    posts: []const Row,
+};
+pub fn bootstrap(data: Str) !void {
+    if (try z.get("grant") != null) {
+        // Reconnecting replaces only the grant. It cannot reset the budget.
+        const update = try decode(struct { grant: t.Session, renewed: i64 }, data);
+        if (update.renewed < z.now() - 120000 or update.renewed > z.now() + 30000 or update.renewed <= try t.num("renewed")) return error.Stale;
+        try t.number("renewed", update.renewed);
+        try z.put("grant", try json(update.grant));
+        for ([_]Str{ "credential", "as-nonce", "rs-nonce", "check", "backoff", "verify" }) |k| try z.del(k);
+        z.setAlarm(z.now() + 1000);
+        return;
+    }
+    const seed = try decode(Seed, data);
+    const entropy = try @import("zat").jwt.base64UrlDecode(a, seed.entropy);
+    if (entropy.len != 32 or seed.budget.day != @divFloor(z.now(), day) or seed.inference.len != 64) return error.BadSeed;
+    try z.put("entropy", entropy);
+    try z.put("replay", "1");
+    try z.put("inference", seed.inference);
+    try z.put("budget", try json(seed.budget));
+    try t.number("cursor", seed.cursor);
+    for (seed.viewers) |v| {
+        try z.put(try fmt("graph/{s}", .{v.did}), v.follows);
+        try t.number(try fmt("refresh/{s}", .{v.did}), v.refreshed + hour);
+    }
+    for (seed.posts) |r| try z.put(try fmt("post/{s}", .{r.uri}), try json(r));
+    try z.put("dirty", "1");
+    try z.put("grant", try json(seed.grant));
+    try z.put("verify", "{\"ids\":[],\"verified\":[],\"started\":0}");
+    z.setAlarm(z.now() + 1000);
+}
+pub fn review() !u64 {
+    const graph_set = try set(try z.get("graph/" ++ auth.owner) orelse "[]");
+    const Summary = struct { uri: Str, stamp: i64, decision: Decision };
+    var rows: std.ArrayList(Summary) = .empty;
+    for (try entries()) |entry| {
+        const r = try decode(Row, entry.value);
+        if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision });
+    }
+    const body = try json(.{ .rows = rows.items, .tick = try t.num("tick"), .cursor = try t.num("cursor"), .roster = try t.num("roster-time"), .refresh = try t.num("refresh/" ++ auth.owner), .budget = try decode(Budget, try z.get("budget") orelse return error.NoBudget), .last_fault = try z.get("fault"), .fault_time = try t.num("fault-time") });
+    return z.respondHeaders(200, &.{ .{ .name = "content-type", .value = "application/json" }, .{ .name = "cache-control", .value = "private, no-store" } }, body);
+}

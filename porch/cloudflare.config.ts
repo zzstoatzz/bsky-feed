@@ -1,17 +1,15 @@
-import { bindings, defineConfig, triggers } from "cf/config";
+import { bindings, defineConfig } from "cf/config";
 import * as entrypoint from "./entry.mjs" with { type: "cf-worker" };
-import { name, compatibilityDate, schedule, databaseId } from "./settings.mjs";
+import { name, compatibilityDate } from "./settings.mjs";
 
 export default defineConfig({
   name,
   compatibilityDate,
-  workersDev: false,
+  workersDev: true,
   previewUrls: false,
   entrypoint,
   env: {
-    PUSH_KEY: bindings.secret(),
-    DB: bindings.d1({ id: databaseId }),
+    INFERENCE_TOKEN: bindings.secret(),
     AI: bindings.ai(),
   },
-  triggers: [triggers.scheduled({ schedule })],
 });

@@ -4,7 +4,7 @@ const z = @import("zeldi");
 const feed = @import("feed.zig");
 const authn = @import("owner.zig");
 const Str = []const u8;
-const Update = struct { members: ?[]authn.Member = null, viewer: ?Str = null, posts: ?[]Item = null };
+const collector = @import("collector.zig");
 
 fn namespaced(prefix: Str, did: Str) !Str {
     return std.mem.concat(z.arena, u8, &.{ prefix, did });
@@ -19,7 +19,31 @@ const feedback = @import("feedback.zig");
 const Item = feedback.Item;
 const Post = struct { post: []const u8, feedContext: Str = feedback.context };
 
+export fn on_alarm() i32 {
+    z.resetArena();
+    const delay = collector.alarm() catch |err| {
+        z.logf("Porch alarm: {t}", .{err});
+        z.put("fault", @errorName(err)) catch {};
+        @import("trusted.zig").number("fault-time", z.now()) catch {};
+        z.setAlarm(z.now() + 15000);
+        return 0;
+    };
+    z.setAlarm(z.now() + delay);
+    return 0;
+}
+export fn on_events(ptr: u32, len: u32, flags: u32) i32 {
+    collector.events(z.input(ptr, len), flags & z.events_last != 0) catch |err| {
+        z.logf("Porch stream: {t}", .{err});
+        return -1;
+    };
+    return 0;
+}
+export fn on_connect() u64 {
+    z.resetArena();
+    return collector.connect() catch 0;
+}
 export fn on_start(_: u32, _: u32) i32 {
+    collector.start() catch return -1;
     return 0;
 }
 
@@ -33,49 +57,29 @@ fn parse(raw: []const u8) ![]Item {
     return rows;
 }
 
-const Ed = std.crypto.sign.Ed25519;
-fn ingest(req: z.Request) !u64 {
-    if (!std.mem.eql(u8, req.method, "POST") or req.body.len > 128 * 1024) return error.Invalid;
-    const raw = req.header("x-porch-signature") orelse return error.Invalid;
-    if (raw.len != 128) return error.Invalid;
-    var sig: [64]u8 = undefined;
-    _ = try std.fmt.hexToBytes(&sig, raw);
-    const nl = std.mem.indexOfScalar(u8, req.body, '\n') orelse return error.Invalid;
-    const stamp = try std.fmt.parseInt(i64, req.body[0..nl], 10);
-    const now = z.now();
-    if (stamp < now - 120_000 or stamp > now + 30_000) return error.Stale;
-    var pk: [32]u8 = undefined;
-    _ = try std.fmt.hexToBytes(&pk, "358bf6f818a5665e12745dfc7581289a712181701da30af1e95f9d0044fb62b5");
-    try Ed.Signature.fromBytes(sig).verify(req.body, try Ed.PublicKey.fromBytes(pk));
-    if (try z.get("last")) |last| if (stamp <= try std.fmt.parseInt(i64, last, 10)) return error.Stale;
-    const body = req.body[nl + 1 ..];
-    const update = try std.json.parseFromSliceLeaky(Update, z.arena, body, .{});
-    try z.put("last", req.body[0..nl]);
-    if (update.members) |members| {
-        var active: std.ArrayList(Str) = .empty;
-        for (members) |m| {
-            if (!std.mem.startsWith(u8, m.did, "did:plc:") or m.did.len != 32 or m.key.len != 66) return error.Invalid;
-            if (std.mem.eql(u8, m.did, authn.owner) or (try z.get(try namespaced("active/", m.did))) != null)
-                try active.append(z.arena, m.did);
-        }
-        try z.put("roster", try std.json.Stringify.valueAlloc(z.arena, members, .{}));
-        try z.put("roster-time", req.body[0..nl]);
-        return z.respondJson(200, .{ .active = active.items });
-    }
-    const did = update.viewer orelse return error.Invalid;
-    const page_data = try std.json.Stringify.valueAlloc(z.arena, update.posts orelse return error.Invalid, .{});
-    _ = try parse(page_data);
-    try z.put(try namespaced("page/", did), page_data);
+// Provisioning and grant renewals, bound to the exact bytes by the owner's PDS signature.
+fn provision(req: z.Request) !u64 {
+    if (!std.mem.eql(u8, req.method, "POST") or req.body.len > 1024 * 1024) return error.Invalid;
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(req.body, &digest, .{});
+    const lxm = try std.fmt.allocPrint(z.arena, "io.zzstoatzz.porch.provision.h{x}.h{x}", .{ digest[0..16], digest[16..] });
+    const pinned = [_]authn.Member{.{ .did = authn.owner, .key = "02d21b4f63ba4fe42a32fed2f86f16068b4179a598fbc63cbdd5e337c232b38459" }};
+    _ = try authn.check(z.arena, req.header("authorization") orelse return error.Invalid, @divTrunc(z.now(), 1000), .{ .provision = lxm }, &pinned);
+    try collector.bootstrap(req.body);
     return z.respond(200, "text/plain", "ok");
 }
-
 export fn on_fetch(ptr: u32, len: u32) u64 {
     const req = z.Request.parse(z.input(ptr, len));
-    if (std.mem.eql(u8, req.path, "/porch/ingest")) return ingest(req) catch z.respond(403, "text/plain", "denied");
+    if (std.mem.eql(u8, req.path, "/porch/provision")) return provision(req) catch z.respond(403, "text/plain", "denied");
     const auth = req.header("authorization") orelse "";
     if (auth.len == 0) return denied();
     const writing = std.mem.eql(u8, req.path, feedback.path);
     const members = roster() catch return z.respondJson(503, .{ .@"error" = "Unavailable", .message = "Porch couldn’t check group membership. Please try again in a few minutes." });
+    if (std.mem.eql(u8, req.path, "/porch/review")) {
+        const who = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), .review, members) catch return denied();
+        if (!std.mem.eql(u8, who, authn.owner)) return denied();
+        return collector.review() catch z.respond(503, "text/plain", "unavailable");
+    }
     const did = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), if (writing) .feedback else .read, members) catch return denied();
     if (writing) return interact(req, did) catch z.respondJson(500, .{ .@"error" = "InternalServerError" });
     return page(req, did) catch z.respond(500, "text/plain", "feed unavailable");

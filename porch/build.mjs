@@ -1,4 +1,4 @@
-import { name, compatibilityDate, schedule, databaseId } from "./settings.mjs";
+import { name, compatibilityDate } from "./settings.mjs";
 // Emit cf's prebuilt format with one bundled ES module.
 import { mkdirSync, writeFileSync } from "node:fs";
 const root = ".cloudflare/output/v0";
@@ -10,14 +10,12 @@ writeFileSync(
   JSON.stringify({
     name,
     compatibilityDate,
-    workersDev: false,
+    workersDev: true,
     previewUrls: false,
     env: {
-      PUSH_KEY: { type: "secret" },
-      DB: { type: "d1", id: databaseId },
+      INFERENCE_TOKEN: { type: "secret" },
       AI: { type: "ai" },
     },
-    triggers: [{ type: "scheduled", schedule }],
     manifest: {
       type: "complete",
       mainModule: "worker.mjs",

@@ -26,10 +26,10 @@ connection, and their stores sync to R2, so a new machine starts from them.
 
 ## secrets
 
-serving a feed needs no credentials. getFeedSkeleton is a public read, the did
-document is public, and the feed records that point here live on whichever
-account published them. so the design is three tiers, and the machine only ever
-sees the middle one.
+public feeds need no account credentials. [Porch](feeds.md#porch) verifies
+signed requests locally. its private cell store also holds a rotating read-only
+group grant and a Granite bearer token. treat cell journals and their backups
+as secrets. only the inference token is shared with the Granite Worker.
 
 **public config, in this repository.** `zeldi.json` holds
 the cells, their routes, and each cell's config: the hostname, the service did,

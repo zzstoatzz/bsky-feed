@@ -1,231 +1,186 @@
-import { generateKeyPairSync, verify } from "node:crypto";
-import test from "node:test";
-import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import worker, {
-  run,
-  event,
-  upsert,
-  reserve,
-  dailyCalls,
-  dailyMilli,
-  allowance,
-  classify,
-} from "./worker.mjs";
-function database() {
-  const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync("schema.sql", "utf8"));
-  return db;
-}
-const did = "did:plc:example";
-const allowed = new Set([did]);
-const post = (record, stamp = 1, operation = "create") =>
-  event(
-    {
-      kind: "commit",
-      did,
-      time_us: stamp,
-      commit: {
-        operation,
-        record,
-        collection: "app.bsky.feed.post",
-        rkey: "abc",
-      },
-    },
-    allowed,
-  );
+import assert from "node:assert/strict";
+import test from "node:test";
+import { timingSafeEqual } from "node:crypto";
+import worker from "./worker.mjs";
 
-test("filter replies, quotes, labels, oversized input, other authors", () => {
-  assert.equal(post({ text: "hello" })[4], "pending");
-  for (const record of [
-    { reply: {} },
-    { embed: { $type: "app.bsky.embed.recordWithMedia" } },
-    { labels: { values: [{}] } },
-    { text: "🍎".repeat(200) },
-  ])
-    assert.equal(post({ text: "hello", ...record })[4], "removed");
-  assert.equal(event({ kind: "commit", did }, new Set()), undefined);
-});
-test("replay cannot resurrect a delete or reclassify a decision", () => {
-  const db = database(),
-    insert = db.prepare(upsert);
-  const original = post({ text: "hello" });
-  insert.run(...original);
-  db.exec("UPDATE posts SET decision='keep',body=NULL");
-  insert.run(...original);
-  const read = () => db.prepare("SELECT decision FROM posts").get().decision;
-  assert.equal(read(), "keep");
-  insert.run(...post(undefined, 3, "delete"));
-  insert.run(...post({ text: "edited" }, 2, "update"));
-  assert.equal(read(), "removed");
-});
-test("hard stop survives failure and concurrent reservations", async () => {
-  const db = database();
-  const spend = db.prepare(reserve);
-  db.exec("INSERT INTO budget VALUES('2020-01-01',300,500000)");
-  for (let i = 1; i < dailyCalls; i++) assert.equal(spend.get(dailyCalls, 2000000).calls, i);
-  db.exec("UPDATE budget SET milli=0");
-  let calls = 0;
-  const env = {
-    DB: {
-      prepare(sql) {
-        const q = db.prepare(sql);
-        return {
-          bind(...args) {
-            return {
-              first: async () => q.get(...args),
-              run: async () => q.run(...args),
-            };
-          },
-        };
-      },
-    },
-    AI: {
-      async run() {
-        calls++;
-        throw Error("offline");
-      },
-    },
-  };
-  const now = Date.now;
-  try {
-    Date.now = () => 86300000;
-    await Promise.all([1, 2, 3].map(() => classify(env, { body: "test", uri: "x", stamp: 1 })));
-    assert.equal(calls, 1);
-    assert.equal(spend.get(dailyCalls, dailyMilli), undefined);
-    const response = await worker.fetch(new Request("https://example.org/classify"), env);
-    assert.equal(response.status, 404);
-    assert.equal(calls, 1);
-  } finally {
-    Date.now = now;
-  }
-});
-
-test("scheduled replay to signed delivery, including duplicate deliveries", async () => {
-  const db = database();
-  const prepare = (sql) => ({
-    bind(...args) {
-      const q = db.prepare(sql);
-      return {
-        run: async () => q.run(...args),
-        first: async () => q.get(...args),
-        all: async () => ({ results: q.all(...args) }),
-      };
-    },
-    first: async () => db.prepare(sql).get(),
+test("inference requires the gateway token and only accepts a bounded post", async () => {
+  Object.defineProperty(crypto.subtle, "timingSafeEqual", {
+    value: timingSafeEqual,
+    configurable: true,
   });
   let calls = 0;
   const env = {
-    DB: {
-      prepare,
-      batch: async (stmts) => Promise.all(stmts.map((x) => x.run())),
-    },
+    INFERENCE_TOKEN: "private",
     AI: {
-      async run(model, input) {
-        assert.match(model, /granite/);
-        assert.equal(input.messages.at(-1).content, "test");
+      async run(model, opts) {
+        assert.equal(model, "@cf/ibm-granite/granite-4.0-h-micro");
+        assert.equal(opts.messages.at(-1).content, "hello");
+        assert.equal(opts.max_tokens, 3);
         calls++;
-        return { choices: [{ message: { content: "keep" } }] };
+        return { response: " KEEP ", usage: { neurons: 0.621 } };
       },
     },
   };
-  const old = globalThis.fetch,
-    now = Date.now,
-    timeout = globalThis.setTimeout;
-  const stamp = 1800000000000000;
-  let deleted = false,
-    delivered;
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-  env.PUSH_KEY = privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
-  try {
-    Date.now = () => stamp / 1000;
-    globalThis.setTimeout = (fn) => timeout(fn, 1);
-    globalThis.fetch = async (url, opts) => {
-      if (url === "https://feed.zzstoatzz.io/porch/ingest") {
-        assert.equal(opts.method, "POST");
-        assert.equal(opts.redirect, "manual");
-        assert.ok(
-          verify(
-            null,
-            Buffer.from(opts.body),
-            publicKey,
-            Buffer.from(opts.headers["x-porch-signature"], "hex"),
-          ),
-        );
-        const update = JSON.parse(opts.body.split("\n")[1]);
-        if (update.members) return Response.json({ active: [did, "second"] });
-        if (update.viewer === "second") {
-          assert.deepEqual(update.posts, []);
-          return new Response("ok");
-        }
-        assert.equal(update.viewer, did);
-        delivered = update.posts;
-        return new Response("ok");
-      }
-      if (url.includes("getFollows"))
-        return Response.json({
-          follows: new URL(url).searchParams.get("actor") === "second" ? [] : [{ did }],
-        });
-      assert.match(url, /^https:\/\/stream\.waow\.tech\/subscribe\?requireHello=true/);
-      const socket = new EventTarget();
-      socket.accept = socket.close = () => {};
-      socket.send = (msg) => {
-        assert.deepEqual(JSON.parse(msg).payload.wantedDids, [did]);
-        const emit = (time_us, operation) =>
-          socket.dispatchEvent(
-            new MessageEvent("message", {
-              data: JSON.stringify({
-                did,
-                time_us,
-                kind: "commit",
-                commit: {
-                  collection: "app.bsky.feed.post",
-                  rkey: "abc",
-                  operation,
-                  record: { text: "test" },
-                },
-              }),
-            }),
-          );
-        emit(stamp, "create");
-        if (deleted) emit(stamp + 1, "delete");
-      };
-      return { webSocket: socket };
-    };
-    assert.equal(
-      (await worker.fetch(new Request("https://example.org/snapshot"), env)).status,
-      404,
+  const post = (token, body) =>
+    worker.fetch(
+      new Request("https://worker/classify", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        body,
+      }),
+      env,
     );
-    await run(env, async () => [{ did }, { did: "second" }]);
-    await run(env, async () => [{ did }, { did: "second" }]);
-    assert.equal(calls, 1);
-    assert.deepEqual(delivered, [{ post: "at://" + did + "/app.bsky.feed.post/abc", stamp }]);
-    deleted = true;
-    await run(env, async () => [{ did }, { did: "second" }]);
-    assert.deepEqual(delivered, []);
-  } finally {
-    globalThis.fetch = old;
-    Date.now = now;
-    globalThis.setTimeout = timeout;
-  }
+  assert.equal((await post("invalid", "hello")).status, 404);
+  assert.equal((await post("private", "é".repeat(330))).status, 400);
+  assert.equal(calls, 0);
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", milli: 621 });
+  assert.equal(calls, 1);
 });
 
-test("missing usage or failed requests exhaust neuron budget first", () => {
-  const db = database(),
-    charge = db.prepare(reserve);
-  for (let i = 0; i < 125; i++) assert.ok(charge.get(dailyCalls, dailyMilli));
-  assert.equal(charge.get(dailyCalls, dailyMilli), undefined);
-  assert.equal(db.prepare("SELECT milli FROM budget").get().milli, 500000);
-});
-
-test("release budget over the whole UTC day and reset at midnight", () => {
-  assert.deepEqual(allowance(0), [12, 48000]);
-  assert.deepEqual(allowance(86400000), allowance(0));
-  assert.ok(allowance(43200000)[0] < 160);
-  assert.deepEqual(allowance(86300000), [dailyCalls, dailyMilli]);
-  for (let t = 0; t < 86400000; t += 300000) {
-    const [calls, milli] = allowance(t);
-    assert.ok(calls <= dailyCalls && milli <= dailyMilli);
+test("native replay, private graphs, durable reservation, caps and deletion", async () => {
+  const owner = "did:plc:xbtmt2zjwlrfegqvch7fboei",
+    b = "did:plc:" + "b".repeat(24),
+    did = "did:plc:" + "c".repeat(24);
+  const day = 20817;
+  let now = day * 86400000 + 80000000;
+  const kv = new Map();
+  const put = (k, v) => kv.set(k, Buffer.from(JSON.stringify(v)));
+  const get = (k) => JSON.parse(kv.get(k));
+  put("grant", {});
+  put("roster-time", now);
+  put("roster", [
+    { did: owner, key: "" },
+    { did: b, key: "" },
+  ]);
+  put("active/" + b, 1);
+  put("union", [did]);
+  put("graph/" + owner, [did]);
+  put("graph/" + b, [owner]);
+  put("budget", { day, calls: 0, milli: 0 });
+  put("refresh/" + owner, now + 3600000);
+  put("refresh/" + b, now + 3600000);
+  kv.set("inference", Buffer.from("test"));
+  const bytes = () => Buffer.from(cell.memory.buffer),
+    str = (p, n) => bytes().toString("utf8", p, p + n);
+  let calls = 0,
+    committed = 0,
+    fail = false;
+  const reply = Buffer.from('200\n\n{"decision":"keep","milli":650}');
+  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/porch.wasm"), {
+    zeldi: {
+      now: () => BigInt(now),
+      log() {},
+      set_alarm() {},
+      subscribe() {
+        return 0;
+      },
+      kv_get(p, n, o, c) {
+        const v = kv.get(str(p, n));
+        if (!v) return -1n;
+        v.copy(bytes(), o, 0, c);
+        return BigInt(v.length);
+      },
+      kv_put(p, n, o, c) {
+        kv.set(str(p, n), Buffer.from(bytes().subarray(o, o + c)));
+        return 0;
+      },
+      kv_del(p, n) {
+        kv.delete(str(p, n));
+        return 0;
+      },
+      kv_commit() {
+        committed = get("budget").calls;
+        return 0;
+      },
+      kv_scan(p, n, q, m, limit, flags, o, c) {
+        const items = [Buffer.from([0])];
+        for (const [k, v] of kv)
+          if (k >= str(p, n) && k < str(q, m)) {
+            const l = Buffer.alloc(8);
+            l.writeUInt32LE(k.length);
+            l.writeUInt32LE(v.length, 4);
+            items.push(l.subarray(0, 4), Buffer.from(k), l.subarray(4), v);
+          }
+        const out = Buffer.concat(items);
+        out.copy(bytes(), o, 0, c);
+        return BigInt(out.length);
+      },
+      fetch(p, n) {
+        assert.match(str(p, n), /^POST https:\/\/porch-granite.*\/classify/);
+        assert.equal(committed, ++calls);
+        return fail ? -2n : BigInt(reply.length);
+      },
+      fetch_read(p, n) {
+        reply.copy(bytes(), p);
+        return BigInt(n);
+      },
+    },
+  });
+  const cell = instance.exports;
+  const event = (
+    rkey,
+    operation = "create",
+    record = { text: "a quiet morning" },
+    author = did,
+  ) => {
+    const buf = Buffer.from(
+      JSON.stringify({
+        did: author,
+        time_us: now * 1000,
+        kind: "commit",
+        commit: { collection: "app.bsky.feed.post", rkey, operation, record },
+      }) + "\n",
+    );
+    const p = cell.alloc(buf.length);
+    bytes().set(buf, p);
+    assert.equal(cell.on_events(p, buf.length, 3), 0);
+  };
+  const tick = () => {
+    assert.equal(cell.on_alarm(), 0);
+  };
+  event("foreign", "create", { text: "no" }, b);
+  for (const [i, r] of [
+    { reply: {} },
+    { labels: { values: [{}] } },
+    { embed: { $type: "app.bsky.embed.recordWithMedia" } },
+    { text: "a".repeat(651) },
+  ].entries())
+    event("excluded" + i, "create", { text: "no", ...r });
+  tick();
+  assert.equal(calls, 0);
+  event("one");
+  tick();
+  event("one");
+  tick();
+  assert.equal(calls, 1);
+  assert.equal(get("budget").milli, 650);
+  assert.equal(get("page/" + owner).length, 1);
+  assert.deepEqual(get("page/" + b), []);
+  now++;
+  event("one", "delete", null);
+  tick();
+  assert.deepEqual(get("page/" + owner), []);
+  now--;
+  event("one");
+  tick();
+  assert.equal(calls, 1);
+  fail = true;
+  event("two");
+  tick();
+  assert.equal(calls, 2);
+  assert.equal(get("budget").milli, 4650);
+  for (const [count, milli] of [
+    [300, 0],
+    [50, 499000],
+    [200, 0],
+  ]) {
+    if (count === 200) {
+      now = day * 86400000 + 50000;
+      put("roster-time", now);
+    }
+    put("budget", { day, calls: count, milli });
+    tick();
+    assert.equal(calls, 2);
   }
 });

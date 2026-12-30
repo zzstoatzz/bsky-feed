@@ -45,6 +45,17 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
     zeldi: {
       now: () => BigInt(now),
       log() {},
+      kv_commit() {
+        return 0;
+      },
+      kv_del() {
+        return 0;
+      },
+      kv_scan: assert.fail,
+      subscribe: assert.fail,
+      set_alarm: assert.fail,
+      fetch: assert.fail,
+      fetch_read: assert.fail,
       kv_get(p, n, o, cap) {
         const v = kv.get(str(p, n));
         if (v === undefined) return -1n;
@@ -104,5 +115,5 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const wrong = sign(null, Buffer.from(body), generateKeyPairSync("ed25519").privateKey).toString(
     "hex",
   );
-  assert.match(req("POST /porch/ingest\nx-porch-signature: " + wrong + "\n\n" + body), /^403/);
+  assert.match(req("POST /porch/provision\nx-porch-signature: " + wrong + "\n\n" + body), /^403/);
 });

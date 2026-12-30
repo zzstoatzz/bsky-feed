@@ -4,6 +4,10 @@
     .fingerprint = 0xab98ac44f2263235,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
+        .zat = .{
+            .url = "https://tangled.org/zat.dev/zat/archive/v0.7.0-beta.1.tar.gz",
+            .hash = "zat-0.7.0-beta.1-5PuC7o7gFQAms-_h3Z9Z45hI7_TDbcXXAZjnJaHpxyaV",
+        },
         .zeldi = .{
             .url = "https://tangled.org/zzstoatzz.io/zeldi/archive/bc570a2.tar.gz",
             .hash = "zeldi-0.0.0-XaMbKZa6CABR31DAo49R-FL4XDi9Dh6PO4NVnh4znkuy",

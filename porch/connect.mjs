@@ -1,17 +1,55 @@
 // One-time local setup. Only a group admin can authorize the members space.
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { createHash, randomBytes } from "node:crypto";
 import { client, group, scope } from "./group.mjs";
-import { databaseId } from "./settings.mjs";
+
 const sessions = new Map();
 const oauth = client(sessions);
-const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-if (!account?.match(/^[0-9a-f]{32}$/)) throw Error("Set CLOUDFLARE_ACCOUNT_ID");
-const token =
-  process.env.CLOUDFLARE_API_TOKEN ||
-  JSON.parse(readFileSync(homedir() + "/Library/Preferences/cloudflare/config/default.json"))
-    .oauth_token;
+// Reconnect the local group grant without sending it to Cloudflare.
+async function renew(session) {
+  const { access_token, refresh_token, expires_at } = session.tokenSet;
+  const grant = { access_token, refresh_token, expires_at, d: session.dpopKey.d };
+  const now = Date.now();
+  const input = { grant, renewed: now };
+  if (process.env.INFERENCE_TOKEN) {
+    if (!/^[a-f0-9]{64}$/.test(process.env.INFERENCE_TOKEN)) throw Error("Invalid inference token");
+    // A fresh installation cannot spend anything before the next UTC day.
+    Object.assign(input, {
+      entropy: randomBytes(32).toString("base64url"),
+      inference: process.env.INFERENCE_TOKEN,
+      budget: { day: Math.floor(now / 86400000), calls: 300, milli: 500000 },
+      viewers: [],
+      posts: [],
+      cursor: now * 1000,
+    });
+  }
+  const body = JSON.stringify(input);
+  const hash = createHash("sha256").update(body).digest("hex");
+  const lxm = "io.zzstoatzz.porch.provision.h" + hash.slice(0, 32) + ".h" + hash.slice(32);
+  const pds = "https://zds.zzstoatzz.io/xrpc/";
+  const login = await fetch(pds + "com.atproto.server.createSession", {
+    method: "POST",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: "zzstoatzz.io", password: process.env.PASSWORD }),
+  });
+  const { accessJwt, did } = await login.json();
+  if (!accessJwt || did !== "did:plc:xbtmt2zjwlrfegqvch7fboei") throw Error("Owner login failed");
+  const auth = await fetch(
+    pds + "com.atproto.server.getServiceAuth?aud=did:web:feed.zzstoatzz.io&lxm=" + lxm,
+    { redirect: "error", headers: { authorization: "Bearer " + accessJwt } },
+  );
+  const { token } = await auth.json();
+  if (!token) throw Error("No service auth");
+  const res = await fetch("https://feed.zzstoatzz.io/porch/provision", {
+    method: "POST",
+    redirect: "error",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body,
+  });
+  if (!res.ok || (await res.text()) !== "ok") throw Error("Cellar refused grant");
+}
+if (!process.env.PASSWORD) throw Error("Set PASSWORD to the publisher app password");
 const origin = "http://127.0.0.1:47861";
 const server = createServer(async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -26,22 +64,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname !== "/callback") return res.writeHead(404).end();
     const { session } = await oauth.callback(url.searchParams);
     if (session.did !== group || !sessions.has(group)) throw Error("wrong group");
-    const result = await fetch(
-      "https://api.cloudflare.com/client/v4/accounts/" +
-        account +
-        "/d1/database/" +
-        databaseId +
-        "/query",
-      {
-        method: "POST",
-        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-        body: JSON.stringify({
-          sql: "INSERT OR REPLACE INTO group_grant VALUES(?,?)",
-          params: [group, JSON.stringify(sessions.get(group))],
-        }),
-      },
-    );
-    if (!result.ok || !(await result.json()).success) throw Error("D1 failed");
+    await renew(sessions.get(group));
     res.end("Porch connected. You can close this tab.");
     console.log("Connected");
     server.close(() => process.exit(0));

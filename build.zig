@@ -9,8 +9,8 @@ pub fn build(b: *std.Build) void {
     const zeldi = b.dependency("zeldi", .{ .target = target, .optimize = .ReleaseSafe });
     b.installArtifact(zeldi.artifact("zeldi"));
 
-    const spongebob = buildFeed(b, zeldi);
-    const porch = zeldi_build.addCell(b, zeldi, "porch", b.path("cells/porch.zig"));
+    const spongebob = buildFeed(b, zeldi, "spongebob", "cells/main.zig");
+    const porch = buildFeed(b, zeldi, "porch", "cells/porch.zig");
     const front = zeldi_build.addCell(b, zeldi, "feeds-front", b.path("cells/front.zig"));
     const cells_step = b.step("cells", "build the cells");
     for ([_]struct { []const u8, std.Build.LazyPath }{ .{ "spongebob", spongebob }, .{ "feeds-front", front }, .{ "porch", porch } }) |cell| {
@@ -41,11 +41,11 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_e2e.step);
     b.step("e2e", "boot zeldi with the feeds on the jetstream fixture").dependOn(&run_e2e.step);
 }
-fn buildFeed(b: *std.Build, zeldi: *std.Build.Dependency) std.Build.LazyPath {
+fn buildFeed(b: *std.Build, zeldi: *std.Build.Dependency, name: []const u8, source: []const u8) std.Build.LazyPath {
     const cell = b.addExecutable(.{
-        .name = "spongebob",
+        .name = name,
         .root_module = b.createModule(.{
-            .root_source_file = b.path("cells/main.zig"),
+            .root_source_file = b.path(source),
             .target = b.resolveTargetQuery(.{
                 .cpu_arch = .wasm32,
                 .os_tag = .freestanding,
@@ -57,10 +57,14 @@ fn buildFeed(b: *std.Build, zeldi: *std.Build.Dependency) std.Build.LazyPath {
             .imports = &.{.{ .name = "zeldi", .module = zeldi.module("zeldi") }},
         }),
     });
+    if (std.mem.eql(u8, name, "porch")) {
+        const zat = b.dependency("zat", .{ .target = cell.root_module.resolved_target.?, .optimize = .ReleaseFast });
+        cell.root_module.addImport("zat", zat.module("zat"));
+    }
     cell.entry = .disabled;
     cell.rdynamic = true;
-    cell.stack_size = 64 * 1024;
+    cell.stack_size = if (std.mem.eql(u8, name, "porch")) 256 * 1024 else 64 * 1024;
     const stamp = b.addRunArtifact(zeldi.artifact("stamp"));
     stamp.addFileArg(cell.getEmittedBin());
-    return stamp.addOutputFileArg("spongebob.wasm");
+    return stamp.addOutputFileArg(b.fmt("{s}.wasm", .{name}));
 }

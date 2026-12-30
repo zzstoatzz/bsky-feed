@@ -45,13 +45,58 @@
           "wasm": "zig-out/cells/porch.wasm",
           "config": {},
           "limits": {
-            "instructions": 1500000000
-          }
+            "instructions": 1500000000,
+            "memory_pages": 768
+          },
+          "egress": [
+            "wss://stream.waow.tech",
+            {
+              "origin": "https://slingshot.microcosm.blue",
+              "headers": {
+                "user-agent": "Porch/1.0 (@zzstoatzz.io; https://github.com/zzstoatzz/bsky-feed)"
+              },
+              "methods": [
+                "GET"
+              ],
+              "timeout_ms": 4000
+            },
+            {
+              "origin": "https://public.api.bsky.app",
+              "headers": {
+                "user-agent": "Porch/1.0 (@zzstoatzz.io; https://github.com/zzstoatzz/bsky-feed)"
+              },
+              "methods": [
+                "GET"
+              ],
+              "timeout_ms": 4000
+            },
+            {
+              "origin": "https://groups.waow.tech",
+              "headers": {
+                "user-agent": "Porch/1.0 (@zzstoatzz.io; https://github.com/zzstoatzz/bsky-feed)"
+              },
+              "methods": [
+                "GET",
+                "POST"
+              ],
+              "timeout_ms": 4500
+            },
+            {
+              "origin": "https://porch-granite.n8-3e9.workers.dev",
+              "headers": {
+                "user-agent": "Porch/1.0 (@zzstoatzz.io; https://github.com/zzstoatzz/bsky-feed)"
+              },
+              "methods": [
+                "POST"
+              ],
+              "timeout_ms": 8000
+            }
+          ]
         }
       ],
       "routes": [
         {
-          "prefix": "/porch/ingest",
+          "prefix": "/porch/",
           "cell": "feed:porch"
         },
         {
