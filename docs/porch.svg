@@ -16,63 +16,62 @@
     </style>
   </defs>
 <rect width="1000" height="960" rx="18" fill="#f9f7ef"/>
-<text x="32" y="54" style="font-size:41px;font-weight:700">Porch</text>
-<text x="183" y="50" class="head">One Zig cell, a separate feed for each member</text>
-<rect x="30" y="89" width="292" height="113" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="45" y="122" class="cap">trusted.groups.waow.tech</text>
-<text x="45" y="155" class="">Read-only membership</text>
-<text x="45" y="181" class="small">Verified every 5 minutes</text>
-<path class="route" d="M176 202V239"/>
-<rect x="354" y="89" width="292" height="113" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="369" y="122" class="head">Microcosm Slingshot</text>
-<text x="369" y="155" class="">Member signing keys</text>
-<text x="369" y="181" class="small">Cached for 1 hour</text>
-<path class="route" d="M500 202V239"/>
-<rect x="678" y="89" width="292" height="113" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="693" y="122" class="head">stream.waow.tech</text>
-<text x="693" y="155" class="">Public posts</text>
-<text x="693" y="181" class="small">Live Jetstream subscription</text>
-<path class="route" d="M824 202V239"/>
-<path d="M45 243H955Q970 243 970 258V485Q970 498 955 498H530Q510 498 510 517V640Q510 655 530 655H955Q970 655 970 670V797Q970 812 955 812H45Q30 812 30 797V258Q30 243 45 243Z" fill="#fffefa" stroke="#286450" stroke-width="2"/>
-<text x="53" y="281" class="cap">CELLAR   /   ZELDI</text>
-<text x="279" y="281" class="head">feed:porch</text>
-<text x="616" y="280" class="small">Zig · local state and scheduled work</text>
-<rect x="51" y="307" width="422" height="171" rx="12" class="shared"/>
-<text x="70" y="339" class="cap">SHARED · ACCESS</text>
-<text x="70" y="374" class="">Check each request’s PDS signature.</text>
-<text x="70" y="402" class="">Match the viewer’s DID to the roster.</text>
-<text x="70" y="438" class="small">Refuse reads and votes if membership</text>
-<text x="70" y="461" class="small">hasn’t refreshed in 12 minutes.</text>
-<rect x="525" y="307" width="422" height="171" rx="12" class="shared"/>
-<text x="545" y="339" class="cap">SHARED · POST QUEUE</text>
-<text x="545" y="374" class="">Pool the authors members follow.</text>
-<text x="545" y="402" class="">Filter replies, quotes and labels.</text>
-<text x="545" y="438" class="small">Reserve budget before inference.</text>
-<text x="545" y="461" class="small">Reuse one decision per public post.</text>
-<path class="route" d="M473 577H490V360H521"/>
-<rect x="51" y="521" width="422" height="114" rx="12" class="private"/>
-<text x="70" y="554" class="cap rust">PER MEMBER · FOLLOWS</text>
-<text x="70" y="586" class="">Bluesky AppView supplies follows</text>
-<text x="70" y="613" class="">and author labels every hour.</text>
-<path class="route" d="M264 481V517"/>
-<rect x="525" y="521" width="422" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="545" y="554" class="cap">EXTERNAL · CLOUDFLARE GRANITE</text>
-<text x="545" y="586" class="">Post text in, decision and usage out.</text>
-<text x="545" y="613" class="small">One prompt · no database or cron</text>
-<path class="route both" d="M739 482V517"/>
-<path class="route" d="M261 635V669"/>
-<path class="route" d="M525 436H503V669"/>
-<rect x="51" y="673" width="896" height="118" rx="12" class="private"/>
-<text x="70" y="706" class="cap rust">PER MEMBER · PAGE AND PRIVATE VOTES</text>
-<text x="70" y="739" class="">Match kept posts to this account’s follows. Show up to 400 from the past 72 hours.</text>
-<text x="70" y="771" class="rust">If Alex hides a post, Sam can still see it. Votes stay in the cell.</text>
-<path class="route both" d="M253 816V856"/>
-<text x="276" y="842" class="small">Authenticated reads and feedback</text>
-<rect x="30" y="860" width="440" height="78" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="53" y="892" class="head">Cellar · feed:front</text>
-<text x="53" y="919" class="small">Shared router for all feeds</text>
-<path class="route both" d="M475 900H526"/>
-<rect x="531" y="860" width="439" height="78" rx="12" fill="#fffefa" stroke="#afc7b7"/>
-<text x="551" y="892" class="head">Bluesky or Parfait</text>
-<text x="551" y="919" class="small">Reads via AppView · votes via the PDS</text>
+<text x="32" y="55" style="font-size:41px;font-weight:700">Porch</text>
+<text x="196" y="51" class="head">One shared filter, a separate feed for each member</text>
+<text x="32" y="112" class="cap">SERVICES AND CLIENTS</text>
+<rect x="412" y="79" width="558" height="850" rx="18" fill="#fffefa" stroke="#286450" stroke-width="2.5"/>
+<text x="436" y="115" class="head">Cellar  /  Zeldi</text>
+<text x="750" y="113" class="cap">ONE CELL · feed:porch</text>
+<rect x="30" y="141" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="173" class="head">trusted.groups.waow.tech</text>
+<text x="47" y="205" class="">Read-only membership records</text>
+<text x="47" y="232" class="small">Checked every 5 minutes</text>
+<path class="route" d="M350 198H430"/>
+<rect x="30" y="271" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="303" class="head">Microcosm Slingshot</text>
+<text x="47" y="335" class="">Member signing keys</text>
+<text x="47" y="362" class="small">Cached for 1 hour</text>
+<path class="route" d="M350 328H430"/>
+<rect x="30" y="401" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="433" class="head">Bluesky AppView</text>
+<text x="47" y="465" class="">Follows and author labels</text>
+<text x="47" y="492" class="small">Refreshed hourly per account</text>
+<path class="route" d="M350 458H430"/>
+<rect x="30" y="531" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="563" class="head">stream.waow.tech</text>
+<text x="47" y="595" class="">Public posts via Jetstream</text>
+<text x="47" y="622" class="small">One live subscription</text>
+<path class="route" d="M350 588H430"/>
+<rect x="30" y="661" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="693" class="head">Cloudflare Workers AI</text>
+<text x="47" y="725" class="">Granite classifies post text</text>
+<text x="47" y="752" class="small">Returns a decision and usage</text>
+<path class="route both" d="M355 718H430"/>
+<rect x="30" y="791" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
+<text x="47" y="823" class="head">Bluesky or Parfait</text>
+<text x="47" y="855" class="">Feed requests and feedback</text>
+<text x="47" y="882" class="small">Via the shared feed:front router</text>
+<path class="route both" d="M355 848H430"/>
+<rect x="435" y="141" width="512" height="244" rx="12" class="shared"/>
+<text x="455" y="176" class="cap">SHARED · ACCESS</text>
+<text x="455" y="214" class="">Verify each membership record and look up</text>
+<text x="455" y="241" class="">the signing key for that member’s DID.</text>
+<text x="455" y="287" class="">Check the PDS signature on each request.</text>
+<text x="455" y="314" class="">Only a current member can read or vote.</text>
+<text x="455" y="360" class="small">Stop serving if the roster is over 12 minutes old.</text>
+<rect x="435" y="401" width="512" height="114" rx="12" class="private"/>
+<text x="455" y="433" class="cap rust">PER MEMBER · FOLLOWS</text>
+<text x="455" y="465" class="">Keep a separate list for each active member.</text>
+<text x="455" y="492" class="">Exclude accounts with labels.</text>
+<rect x="435" y="531" width="512" height="244" rx="12" class="shared"/>
+<text x="455" y="564" class="cap">SHARED · POST FILTER</text>
+<text x="455" y="603" class="">Collect posts from anyone on those lists.</text>
+<text x="455" y="630" class="">Drop replies, quotes and self-labeled posts.</text>
+<text x="455" y="679" class="">Reserve budget before sending text to Granite.</text>
+<text x="455" y="706" class="">Reuse the decision across all members.</text>
+<text x="455" y="749" class="small">Daily limits · 300 calls and 500 neurons</text>
+<rect x="435" y="791" width="512" height="114" rx="12" class="private"/>
+<text x="455" y="823" class="cap rust">PER MEMBER · PAGE AND PRIVATE VOTES</text>
+<text x="455" y="855" class="">Show only approved posts from people they follow.</text>
+<text x="455" y="882" class="">“Show less” hides a post only for that member.</text>
 </svg>
