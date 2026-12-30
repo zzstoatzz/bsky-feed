@@ -23,7 +23,15 @@ pub fn start() !void {
     z.setAlarm(z.now() + 1000);
 }
 pub fn connect() !u64 {
-    const cursor = try t.num("cursor");
+    // Old batches may still arrive between requesting a reconnect and this callback.
+    // Apply the rewind here, when the old socket has actually closed.
+    var cursor = try t.num("cursor");
+    const rewind = try t.num("rewind");
+    if (rewind > 0) {
+        if (cursor == 0 or cursor > rewind) cursor = rewind;
+        try t.number("cursor", cursor);
+        try z.del("rewind");
+    }
     if (cursor == 0) return z.output(stream);
     return z.output(try fmt(stream ++ "&cursor={d}", .{@max(cursor - 10000000, (z.now() - hour) * 1000)}));
 }
@@ -172,7 +180,7 @@ const Starter = struct { graph: Set, end: i64, key: Str, left: i64, best: ?Row =
 fn backfill(users: []Viewer) ![]Starter {
     const now = z.now();
     var starters: std.ArrayList(Starter) = .empty;
-    var rewind = false;
+    var rewind: i64 = 0;
     for (users) |user| {
         if (user.graph.count() == 0) continue;
         const key = try fmt("backfilled/{s}", .{user.did});
@@ -182,17 +190,21 @@ fn backfill(users: []Viewer) ![]Starter {
             end = now;
             try t.number(key, now);
             try t.number(slots, 2);
-            rewind = true;
         }
         if (end + 2 * lookback <= now) continue;
+        const marker = try fmt("rewound/{s}", .{user.did});
+        if (try z.get(marker) == null) {
+            const earliest = (end - lookback) * 1000;
+            rewind = if (rewind == 0) earliest else @min(rewind, earliest);
+            try z.put(marker, "1");
+        }
         const left = try t.num(slots);
         if (left > 0) try starters.append(a, .{ .graph = user.graph, .end = end * 1000, .key = slots, .left = left });
     }
-    if (rewind or try z.get("replay") != null) {
-        if (rewind) {
-            const cursor = try t.num("cursor");
-            const earliest = (now - lookback) * 1000;
-            if (cursor == 0 or cursor > earliest) try t.number("cursor", earliest);
+    if (rewind > 0 or try z.get("replay") != null) {
+        if (rewind > 0) {
+            const pending = try t.num("rewind");
+            try t.number("rewind", if (pending == 0) rewind else @min(pending, rewind));
         }
         if (subscribe("".ptr, 0) != 0) {
             try z.put("replay", "1");
@@ -238,7 +250,7 @@ fn build(users: []Viewer) !void {
         try z.del("dirty");
     }
     // Let the replay catch up with edits and deletes before spending a slot.
-    if (starters.len > 0 and try t.num("cursor") < (z.now() - 60000) * 1000) return;
+    if (starters.len > 0 and (try z.get("rewind") != null or try t.num("cursor") < (z.now() - 60000) * 1000)) return;
     var priority: ?*Starter = null;
     for (starters) |*first| {
         if (first.best != null and (priority == null or first.left > priority.?.left)) priority = first;

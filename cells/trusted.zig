@@ -176,7 +176,7 @@ pub fn step() !bool {
         for (q.verified) |current| {
             if (eq(previous.did, current.did)) break;
         } else {
-            for ([_]Str{ "graph", "refresh", "building", "active", "page", "key", "backfilled", "starter" }) |prefix| try z.del(try fmt("{s}/{s}", .{ prefix, previous.did }));
+            for ([_]Str{ "graph", "refresh", "building", "active", "page", "key", "backfilled", "starter", "rewound" }) |prefix| try z.del(try fmt("{s}/{s}", .{ prefix, previous.did }));
         }
     }
     try z.put("roster", try json(q.verified));

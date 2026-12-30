@@ -146,10 +146,14 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   put("cursor", now * 1000);
   tick();
   const rewind = (now - 15 * 60000) * 1000;
-  assert.equal(get("cursor"), rewind);
+  assert.equal(get("rewind"), rewind);
+  // A final old-socket batch can advance the normal checkpoint before on_connect.
+  put("cursor", (now + 1000) * 1000);
   assert.equal(reconnects, 1); // two initial graphs, one subscription
   const out = cell.on_connect();
   assert.ok(str(Number(out >> 32n), Number(out & 0xffffffffn)).endsWith("&cursor=" + (rewind - 10000000)));
+  assert.equal(get("cursor"), rewind);
+  assert.equal(kv.has("rewind"), false);
   event("foreign", "create", { text: "no" }, b);
   for (const [i, r] of [
     { reply: {} },
@@ -221,11 +225,13 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   put("cursor", (now - 20 * 60000) * 1000);
   put("budget", { day, calls, milli: 4650 });
   kv.delete("backfilled/" + b);
+  kv.delete("rewound/" + b);
   put("starter/" + owner, 0);
   kv.delete("post/at://" + did + "/app.bsky.feed.post/two");
   fail = false;
   tick();
   assert.equal(reconnects, 2);
+  cell.on_connect();
   assert.equal(get("cursor"), (now - 20 * 60000) * 1000);
   for (const age of [3, 2, 1]) {
     event("prior" + age, "create", { text: "before activation" }, owner, (age + 1) * 60000);
