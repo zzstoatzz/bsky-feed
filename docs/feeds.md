@@ -13,7 +13,7 @@ checks that on one sqlite file.
 
 ## Porch
 
-[![Porch architecture. One Zig cell on Cellar checks trusted group membership, resolves keys through Microcosm, and builds private pages. Only post text goes to Granite.](porch.png)](porch.svg)
+[![Porch architecture. One Zig cell on Cellar checks trusted group membership, resolves keys through Microcosm, and builds private pages. Only post text goes to Gemma.](porch.png)](porch.svg)
 
 One Zeldi cell, `feed:porch`, owns the feed on Cellar. The shared
 `feed:front` cell routes Bluesky and Parfait reads and feedback. Requests
@@ -67,7 +67,7 @@ older creates. Replies, quotes, self-labeled posts, empty text and text
 over 650 bytes are excluded before inference.
 
 The Zig cell reserves budget and dispatches eligible text to a bearer-
-protected Worker that runs Granite with [one prompt](../porch/prompt.json).
+protected Worker that runs Gemma with [one prompt](../porch/prompt.json).
 The Worker has no scheduler or database. It returns a decision and usage.
 The cell clears classified text, shares the decision across graphs, then
 builds up to 400 kept URIs per viewer for the past 72 hours, newest first.
@@ -87,7 +87,7 @@ Only explicit `requestLess` and `requestMore` events for posts in the current
 72-hour snapshot count. Views, likes, other events and tracking fields are
 ignored. A vote replaces the previous choice under `feedback/v2/<viewer DID>/<post URI>` (the publisher keeps the original `feedback/v1/<post URI>` keys)
 in the Porch cell’s private store, which follows Cellar’s normal backup policy.
-There is no feedback export route. The inference Worker and Granite never receive votes.
+Only the publisher can review their own votes through the private review route. The inference Worker and Gemma never receive votes.
 
 **Show Less** removes that post on the next fetch, even after a snapshot
 refresh. **Show More** saves a positive example and reverses a hide. The feed
@@ -96,21 +96,25 @@ do not automatically change the model, suppress an author or spend neurons.
 
 ### Limits
 
-Per UTC day, stop at 300 dispatches or 500 reserved neurons, whichever comes
-first. The first 12 calls are available at midnight, then each five-minute
-slot releases a share of the rest. When traffic outpaces the allowance, the
-newest candidates get priority outside the initial backfill allowance. The cell commits a four-neuron reservation to Zeldi before each call. The budget
-assumes Granite 4.0 H Micro pricing, a bounded prompt and three output tokens.
-When Cloudflare reports usage, release the difference down to the next
-millineuron. Unmetered or failed calls spend the whole reservation. Without
-metering, at most 125 calls run per day. Pending posts age out of the queue
-after 24 hours. This limits Porch only. Other applications share the account's
-free allocation. Recheck pricing and the reservation before changing models.
+Per UTC day, Porch stops at 300 dispatches or 1,000 neurons, whichever
+comes first. The first 12 calls and 60 neurons are available at midnight.
+Five-minute slots release the rest. Pending posts expire after 24 hours.
+Newer candidates have priority outside the initial backfill allowance.
+
+The cell commits 20 neurons before each dispatch. This covers the bounded
+1,500 bytes of message content plus template overhead and three output
+tokens at [Gemma 4 26B A4B rates](https://developers.cloudflare.com/workers-ai/platform/pricing/).
+Thinking is disabled. Metered responses release unused capacity, rounded
+up to the next millineuron of usage. Failed or unmetered requests keep the
+full reservation, allowing at most 50 calls without metering. Recheck the
+reservation when changing models, prices or prompt limits. Other applications
+share the account’s free allocation.
 
 ### Operate
 
 Run from the repository root. Cellar builds the Zig cells. Deploy the
 Worker separately only when the inference handler or prompt changes.
+The original Worker name `porch-granite` remains the stable endpoint for Gemma.
 
 ```sh
 zig build test

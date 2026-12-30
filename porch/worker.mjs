@@ -20,17 +20,22 @@ export default {
       encode(text).length > 650 ||
       messages.length > 18 ||
       messages.reduce((n, m) => n + encode(m.content).length, 0) > 1500 ||
-      prompt.model !== "@cf/ibm-granite/granite-4.0-h-micro"
+      prompt.model !== "@cf/google/gemma-4-26b-a4b-it"
     )
       return new Response(null, { status: 400 });
-    const result = await env.AI.run(prompt.model, { messages, temperature: 0, max_tokens: 3 });
+    const result = await env.AI.run(prompt.model, {
+      messages,
+      temperature: 0,
+      max_tokens: 3,
+      chat_template_kwargs: { enable_thinking: false },
+    });
     const word = (result.choices?.[0]?.message?.content ?? result.response ?? "")
       .trim()
       .toLowerCase();
     const milli = Math.ceil(result.usage?.neurons * 1000);
     return Response.json({
       decision: ["keep", "skip"].includes(word) ? word : "unsure",
-      milli: Number.isSafeInteger(milli) && milli > 0 ? milli : 4000,
+      milli: Number.isSafeInteger(milli) && milli > 0 ? milli : 20000,
     });
   },
 };

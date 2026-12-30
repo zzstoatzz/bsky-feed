@@ -14,10 +14,12 @@ test("inference requires the gateway token and only accepts a bounded post", asy
     INFERENCE_TOKEN: "private",
     AI: {
       async run(model, opts) {
-        assert.equal(model, "@cf/ibm-granite/granite-4.0-h-micro");
+        assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
         assert.equal(opts.messages.at(-1).content, "hello");
         assert.equal(opts.max_tokens, 3);
+        assert.equal(opts.chat_template_kwargs.enable_thinking, false);
         calls++;
+        if (calls === 2) return { response: "skip" };
         return { response: " KEEP ", usage: { neurons: 0.621 } };
       },
     },
@@ -35,7 +37,8 @@ test("inference requires the gateway token and only accepts a bounded post", asy
   assert.equal((await post("private", "é".repeat(330))).status, 400);
   assert.equal(calls, 0);
   assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", milli: 621 });
-  assert.equal(calls, 1);
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", milli: 20000 });
+  assert.equal(calls, 2);
 });
 
 test("native replay, private graphs, durable reservation, caps and deletion", async () => {
@@ -190,10 +193,10 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   event("two");
   tick();
   assert.equal(calls, 2);
-  assert.equal(get("budget").milli, 4650);
+  assert.equal(get("budget").milli, 20650);
   for (const [count, milli] of [
     [300, 0],
-    [50, 499000],
+    [50, 999000],
     [200, 0],
   ]) {
     if (count === 200) {
@@ -229,7 +232,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   now = day * 86400000 + 80000000;
   put("roster-time", now);
   put("cursor", (now - 20 * 60000) * 1000);
-  put("budget", { day, calls, milli: 4650 });
+  put("budget", { day, calls, milli: 20650 });
   kv.delete("backfilled/" + b);
   kv.delete("rewound/" + b);
   put("starter/" + owner, 0);
@@ -245,10 +248,10 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   tick();
   assert.equal(calls, 2); // still catching up
   event("fresh");
-  put("budget", { day, calls: 300, milli: 4650 });
+  put("budget", { day, calls: 300, milli: 20650 });
   tick();
   assert.equal(get("starter/" + b), 2);
-  put("budget", { day, calls, milli: 4650 });
+  put("budget", { day, calls, milli: 20650 });
   const decision = (author, key) => get("post/at://" + author + "/app.bsky.feed.post/" + key).decision;
   tick();
   assert.equal(decision(owner, "prior1"), "keep");

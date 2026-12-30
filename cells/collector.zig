@@ -132,6 +132,9 @@ fn graph(did: Str) !void {
     }
 }
 const Budget = struct { day: i64, calls: i64, milli: i64 };
+const reservation = 20_000;
+const daily_milli = 1_000_000;
+const daily_calls = 300;
 fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
@@ -142,9 +145,9 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     if (b.day > today) return;
     if (b.day < today) b = .{ .day = today, .calls = 0, .milli = 0 };
     const slot = @divFloor(elapsed, 300000);
-    if (b.calls >= 12 + @divFloor(288 * slot, 287) or b.milli + 4000 > 48000 + @divFloor(452000 * slot, 287)) return;
+    if (b.calls >= 12 + @divFloor((daily_calls - 12) * slot, 287) or b.milli + reservation > 60_000 + @divFloor((daily_milli - 60_000) * slot, 287)) return;
     b.calls += 1;
-    b.milli += 4000;
+    b.milli += reservation;
     row.attempts += 1;
     if (starter) |first| try t.number(first.key, first.left - 1);
     const key = try fmt("post/{s}", .{row.uri});
@@ -156,7 +159,7 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     if (res.status != 200) return error.InferenceUnavailable;
     const result = try decode(struct { decision: Decision, milli: i64 }, res.body);
     if (result.milli <= 0 or result.milli > 1000000 or result.decision == .pending or result.decision == .removed) return error.InvalidResult;
-    b.milli += result.milli - 4000;
+    b.milli += result.milli - reservation;
     try z.put("budget", try json(b));
     row.decision = result.decision;
     row.body = null;

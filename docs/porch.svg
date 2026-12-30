@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="960" viewBox="0 0 1000 960" role="img" aria-labelledby="title desc">
   <title id="title">Porch · One shared filter, a separate feed for each member</title>
-  <desc id="desc">On Cellar, one Zig cell verifies membership through trusted.groups.waow.tech and resolves keys through Microcosm Slingshot. It collects Jetstream posts, refreshes each member’s follows through Bluesky and reserves budget. Only eligible text goes to Granite. Each member gets a separate page and private votes.</desc>
+  <desc id="desc">On Cellar, one Zig cell verifies membership through trusted.groups.waow.tech and resolves keys through Microcosm Slingshot. It collects Jetstream posts, refreshes each member’s follows through Bluesky and reserves budget. Only eligible text goes to Gemma. Each member gets a separate page and private votes.</desc>
   <defs>
     <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse"><path d="M0 0L7 3.5L0 7Z" fill="#286450"/></marker>
     <style>
@@ -44,7 +44,7 @@
 <path class="route" d="M350 588H430"/>
 <rect x="30" y="661" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
 <text x="47" y="693" class="head">Cloudflare Workers AI</text>
-<text x="47" y="725" class="">Granite classifies post text</text>
+<text x="47" y="725" class="">Gemma classifies post text</text>
 <text x="47" y="752" class="small">Returns a decision and usage</text>
 <path class="route both" d="M355 718H430"/>
 <rect x="30" y="791" width="320" height="114" rx="12" fill="#fffefa" stroke="#afc7b7"/>
@@ -69,7 +69,7 @@
 <text x="455" y="630" class="">Drop replies, quotes and self-labeled posts.</text>
 <text x="455" y="679" class="">Prioritize up to two posts per new member.</text>
 <text x="455" y="706" class="">Reserve budget and reuse each decision.</text>
-<text x="455" y="749" class="small">Daily limits · 300 calls and 500 neurons</text>
+<text x="455" y="749" class="small">Daily limits · 300 calls and 1,000 neurons</text>
 <rect x="435" y="791" width="512" height="114" rx="12" class="private"/>
 <text x="455" y="823" class="cap rust">PER MEMBER · PAGE AND PRIVATE VOTES</text>
 <text x="455" y="855" class="">Show only approved posts from people they follow.</text>

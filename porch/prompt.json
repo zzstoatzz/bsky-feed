@@ -1,5 +1,5 @@
 {
-  "model": "@cf/ibm-granite/granite-4.0-h-micro",
+  "model": "@cf/google/gemma-4-26b-a4b-it",
   "temperature": 0,
   "max_tokens": 3,
   "messages": [
