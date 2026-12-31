@@ -74,3 +74,24 @@ test {
     _ = @import("feedback.zig");
     _ = @import("owner.zig");
 }
+
+test "rejecting before URL and hashtag stripping preserves the full filter" {
+    var prng = std.Random.DefaultPrng.init(0x918FA);
+    const random = prng.random();
+    const tokens = [_][]const u8{ "AbC", "dEfG", "aBcDeFg", "macro:", "http://", "https://", "www.", ".io/", "#", "#AbCd", "X", "_", "10", "🫧", "é", "　", " ", "\n", "/", "?" };
+    var text: [256]u8 = undefined;
+    var out: [512]u8 = undefined;
+    for (0..10000) |_| {
+        var n: usize = 0;
+        for (0..random.uintLessThan(usize, 30)) |_| {
+            const token = tokens[random.uintLessThan(usize, tokens.len)];
+            @memcpy(text[n..][0..token.len], token);
+            n += token.len;
+        }
+        const raw = text[0..n];
+        const urls = filter.stripUrls(raw, out[0..n]);
+        const stripped = filter.stripHashtags(urls, out[n..]);
+        const expected = !(n >= 6 and std.ascii.eqlIgnoreCase(raw[0..6], "macro:")) and filter.hasAlternatingRun(stripped);
+        try std.testing.expectEqual(expected, try filter.matches(std.testing.allocator, raw));
+    }
+}

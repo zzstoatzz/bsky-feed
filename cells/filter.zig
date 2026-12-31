@@ -13,6 +13,11 @@ pub fn matches(gpa: std.mem.Allocator, text: []const u8) error{OutOfMemory}!bool
     if (text.len == 0) return false;
     if (text.len >= 6 and std.ascii.eqlIgnoreCase(text[0..6], "macro:")) return false;
 
+    // Neither removal can join ASCII letters. A URL ends at whitespace
+    // or EOF, and a hashtag consumes every following word character.
+    // Only a run already present in the original can survive stripping.
+    if (!hasAlternatingRun(text)) return false;
+
     const buf = try gpa.alloc(u8, text.len * 2);
     defer gpa.free(buf);
     const no_urls = stripUrls(text, buf[0..text.len]);

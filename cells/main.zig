@@ -167,12 +167,12 @@ fn ingestLine(scratch: std.mem.Allocator, line: []const u8) !void {
     window.cursor = @max(window.cursor orelse ev.time_us, ev.time_us);
     const commit = ev.commit orelse return;
     if (!std.mem.eql(u8, ev.kind, "commit") or !std.mem.eql(u8, commit.collection, post_collection)) return;
-    const uri = try std.fmt.allocPrint(scratch, "at://{s}/{s}/{s}", .{ ev.did, commit.collection, commit.rkey });
 
     if (std.mem.eql(u8, commit.operation, "create")) {
         const record = commit.record orelse return;
         const cid = commit.cid orelse return;
         if (!try filter.matches(scratch, record.text)) return;
+        const uri = try std.fmt.allocPrint(scratch, "at://{s}/{s}/{s}", .{ ev.did, commit.collection, commit.rkey });
         const uri_key = try feed.uriKey(try scratch.alloc(u8, uri.len + 2), uri);
         if (try zeldi.get(uri_key) != null) return;
         const post_key = try feed.postKey(try scratch.alloc(u8, cid.len + 23), window.indexed_at, cid);
@@ -180,6 +180,7 @@ fn ingestLine(scratch: std.mem.Allocator, line: []const u8) !void {
         try zeldi.put(uri_key, post_key);
         window.added += 1;
     } else if (std.mem.eql(u8, commit.operation, "delete")) {
+        const uri = try std.fmt.allocPrint(scratch, "at://{s}/{s}/{s}", .{ ev.did, commit.collection, commit.rkey });
         const uri_key = try feed.uriKey(try scratch.alloc(u8, uri.len + 2), uri);
         const post_key = try zeldi.get(uri_key) orelse return;
         try zeldi.del(post_key);
