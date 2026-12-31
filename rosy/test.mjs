@@ -75,7 +75,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
     calls = 0,
     committed = 0,
     fail = false;
-  const reply = Buffer.from('200\n\n{"decision":"keep","tokens":650}');
+  const reply = Buffer.from('200\n\n{"decision":"keep","tokens":650,"prompt":2}');
   const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/rosy.wasm"), {
     zeldi: {
       now: () => BigInt(now),
@@ -184,6 +184,7 @@ test("native replay, private graphs, durable reservation, caps and deletion", as
   tick();
   assert.equal(calls, 1);
   assert.equal(get("post/" + get("page/" + owner)[0].post).model, "jev-1.16.0");
+  assert.equal(get("post/" + get("page/" + owner)[0].post).prompt, 2);
   assert.equal(get("budget").milli, 1498379);
   assert.equal(get("jev-budget").tokens, 650);
   assert.equal(get("page/" + owner).length, 1);

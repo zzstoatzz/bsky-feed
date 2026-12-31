@@ -17,7 +17,7 @@ fn decode(buf: []u8, raw: []const u8) ![]const u8 {
     return buf[0..n];
 }
 
-pub const Access = union(enum) { read, feedback, review, provision: []const u8 };
+pub const Access = union(enum) { read, feedback, review, reserve_replay, provision: []const u8 };
 pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, members: []const Member) ![]const u8 {
     if (auth.len > 4096 or !std.mem.startsWith(u8, auth, "Bearer ")) return error.Malformed;
     const token = auth[7..];
@@ -33,6 +33,7 @@ pub fn check(a: std.mem.Allocator, auth: []const u8, now: i64, access: Access, m
     if (!eq(head.alg, "ES256K") or !eq(head.typ, "JWT") or !eq(head.kid, "#atproto") or claims.exp <= now or claims.nbf > now or claims.iat > now + 30) return error.Denied;
     const method = switch (access) {
         .read => "app.bsky.feed.getFeedSkeleton",
+        .reserve_replay => "io.zzstoatzz.porch.reserveReplay",
         .review => "io.zzstoatzz.porch.review",
         .provision => |lxm| lxm,
         .feedback => @import("feedback.zig").method,

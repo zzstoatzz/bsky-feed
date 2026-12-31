@@ -52,7 +52,7 @@ const Event = struct {
     } = null,
 };
 const Decision = enum { pending, removed, keep, skip, unsure };
-const Row = struct { uri: Str, did: Str, stamp: i64, body: ?Str = null, decision: Decision, attempts: u8 = 0, model: ?Str = null };
+const Row = struct { uri: Str, did: Str, stamp: i64, body: ?Str = null, decision: Decision, attempts: u8 = 0, model: ?Str = null, prompt: ?u8 = null };
 fn event(line: Str, allowed: Set) !void {
     // The usual Jetstream encoding starts with the author. Verify it again after parsing.
     const prefix = "{\"did\":\"";
@@ -154,6 +154,20 @@ pub fn exhausted() !bool {
     const b = try decode(Budget, try z.get("jev-budget") orelse return false);
     return b.day == @divFloor(z.now(), day) and b.tokens + reservation > daily_tokens;
 }
+// Charge an offline replay once. It can only consume capacity, never refund it.
+// Require an active ledger so a replay cannot initialize or roll over the day.
+pub fn reserveReplay() !u64 {
+    const today = @divFloor(z.now(), day);
+    var b = try currentBudget();
+    const amount = 24_000;
+    if (b.day != today or try t.num("replay-budget-day") >= today or b.tokens > daily_tokens - amount)
+        return z.respond(409, "text/plain", "unavailable");
+    b.tokens += amount;
+    try z.put("jev-budget", try json(b));
+    try t.number("replay-budget-day", today);
+    try z.commit();
+    return z.respondJson(200, .{ .day = today, .reserved = amount });
+}
 fn classify(row: *Row, starter: ?*const Starter) !void {
     // Commit the maximum cost before dispatch. A timeout keeps the full reservation.
     const now = z.now();
@@ -179,7 +193,7 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     const token = try z.get("inference") orelse return error.NotConnected;
     const res = try z.fetch(.{ .method = "POST", .url = "https://porch-granite.n8-3e9.workers.dev/classify/jev", .headers = &.{ .{ .name = "authorization", .value = try fmt("Bearer {s}", .{token}) }, .{ .name = "content-type", .value = "text/plain; charset=utf-8" } }, .body = row.body.? });
     if (res.status != 200) return error.InferenceUnavailable;
-    const result = try decode(struct { decision: Decision, tokens: i64 }, res.body);
+    const result = try decode(struct { decision: Decision, tokens: i64, prompt: ?u8 = null }, res.body);
     if (result.tokens > reservation) {
         // A change in provider accounting must stop further dispatches today.
         b.tokens = daily_tokens;
@@ -194,6 +208,7 @@ fn classify(row: *Row, starter: ?*const Starter) !void {
     try z.put("jev-budget", try json(b));
     row.decision = result.decision;
     row.model = "jev-1.16.0";
+    row.prompt = result.prompt;
     row.body = null;
     try z.put(key, try json(row.*));
     try z.put("dirty", "1");
@@ -374,11 +389,11 @@ pub fn bootstrap(data: Str) !void {
 }
 pub fn review() !u64 {
     const graph_set = try set(try z.get("graph/" ++ auth.owner) orelse "[]");
-    const Summary = struct { uri: Str, stamp: i64, decision: Decision, model: ?Str };
+    const Summary = struct { uri: Str, stamp: i64, decision: Decision, model: ?Str, prompt: ?u8 };
     var rows: std.ArrayList(Summary) = .empty;
     for (try entries("post/", "post0")) |entry| {
         const r = try decode(Row, entry.value);
-        if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision, .model = r.model });
+        if (graph_set.contains(r.did) and r.decision != .pending and r.decision != .removed) try rows.append(a, .{ .uri = r.uri, .stamp = r.stamp, .decision = r.decision, .model = r.model, .prompt = r.prompt });
     }
     // Review the publisher's own choices without reading the shared journal.
     const prefix = "feedback/v1/";

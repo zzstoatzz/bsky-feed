@@ -152,3 +152,16 @@ allowlist is needed. Feedback and private review require their own methods.
 The publisher can check `GET /porch/review` with a service JWT scoped to
 `io.zzstoatzz.porch.review`. It returns health, budget, decisions for the
 publisher’s follows and the publisher’s own votes keyed by hashed post URI.
+
+### Compare a prompt privately
+
+Before a manual replay, the publisher can POST to `/porch/reserveReplay`
+with a separate service JWT scoped to `io.zzstoatzz.porch.reserveReplay`.
+A 200 charges 24,000 tokens once against today's shared allowance. This
+can pause live classification while the allowance catches up. A 409 means
+no reservation. The endpoint never runs inference or returns post data.
+Keep the replay within that charge and UTC day, counting timeouts at the
+full 4,096 tokens. Keep labels local and submit only eligible public text.
+
+Private review includes the prompt revision on each new decision. Older
+rows retain a null revision. Compare by model and revision together.

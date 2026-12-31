@@ -75,6 +75,12 @@ export fn on_fetch(ptr: u32, len: u32) u64 {
     if (auth.len == 0) return denied();
     const writing = std.mem.eql(u8, req.path, feedback.path);
     const members = roster() catch return z.respondJson(503, .{ .@"error" = "Unavailable", .message = "rosy couldn’t check group membership. Please try again in a few minutes." });
+    if (std.mem.eql(u8, req.path, "/porch/reserveReplay")) {
+        if (!std.mem.eql(u8, req.method, "POST")) return denied();
+        const who = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), .reserve_replay, members) catch return denied();
+        if (!std.mem.eql(u8, who, authn.owner)) return denied();
+        return collector.reserveReplay() catch z.respond(500, "text/plain", "unavailable");
+    }
     if (std.mem.eql(u8, req.path, "/porch/review")) {
         const who = authn.check(z.arena, auth, @divTrunc(z.now(), 1000), .review, members) catch return denied();
         if (!std.mem.eql(u8, who, authn.owner)) return denied();

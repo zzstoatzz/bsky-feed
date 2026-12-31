@@ -98,7 +98,20 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   const budget = (calls, tokens, day = today) =>
     kv.set("jev-budget", JSON.stringify({ day, calls, tokens }));
   const notice = "at://did:plc:3cr6uc547ot7j3nysnxmnrsl/app.bsky.feed.post/3n5u3esixc224";
+  const reserve = "io.zzstoatzz.porch.reserveReplay";
+  const replay = (token, method = "POST") =>
+    req(method + " /porch/reserveReplay\nauthorization: " + token + "\n\n");
+  budget(300, 476001);
+  assert.match(replay(b.token(reserve)), /^401/);
+  assert.match(replay(a.token(read)), /^401/);
+  assert.match(replay(a.token("io.zzstoatzz.porch.review")), /^401/);
+  assert.match(replay(a.token(reserve), "GET"), /^401/);
+  assert.match(replay(a.token(reserve)), /^409/);
+  assert.equal(JSON.parse(kv.get("jev-budget")).tokens, 476001);
   budget(300, 100000);
+  assert.match(replay(a.token(reserve)), /^200/);
+  assert.match(replay(a.token(reserve)), /^409/);
+  assert.deepEqual(JSON.parse(kv.get("jev-budget")), { day: today, calls: 300, tokens: 124000 });
   assert.ok(!page(b.token(read)).includes(notice));
   budget(950, 500000);
   assert.match(page(stranger.token(read)), /^401/);
