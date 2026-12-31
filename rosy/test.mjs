@@ -38,8 +38,8 @@ test("inference requires the gateway token and only accepts a bounded post", asy
   assert.equal((await post("private", "é".repeat(330))).status, 400);
   assert.equal((await post("private", "hello", "/classify")).status, 404);
   assert.equal(calls, 0);
-  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", tokens: 400 });
-  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", tokens: 400 });
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "keep", tokens: 400, prompt: 2 });
+  assert.deepEqual(await (await post("private", "hello")).json(), { decision: "skip", tokens: 400, prompt: 2 });
   assert.equal((await post("private", "hello")).status, 502);
   assert.equal((await post("private", "hello")).status, 502);
   assert.equal((await post("private", "hello")).status, 502);

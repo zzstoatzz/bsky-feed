@@ -38,7 +38,7 @@ export default {
         const tokens = result.usage?.input_tokens;
         if (typeof p === "number" && p >= 0 && p <= 1 &&
             Number.isSafeInteger(tokens) && tokens > 0)
-          return Response.json({ decision: p >= 0.5 ? "skip" : "keep", tokens });
+          return Response.json({ decision: p >= 0.5 ? "skip" : "keep", tokens, prompt: 2 });
       }
     } catch {
       // Keep the reservation on transport errors. Never relay provider errors.
