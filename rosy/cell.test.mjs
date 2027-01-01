@@ -155,3 +155,51 @@ test("separate authenticated pages, activation, feedback, removal and stale memb
   );
   assert.match(req("POST /porch/provision\nx-porch-signature: " + wrong + "\n\n" + body), /^403/);
 });
+
+test("stream chunks read current membership even after a same-size graph change", async () => {
+  const kv = new Map([["roster-time", String(now)]]);
+  const reads = [];
+  const bytes = () => Buffer.from(cell.memory.buffer);
+  const str = (p, n) => bytes().toString("utf8", p, p + n);
+  const { instance } = await WebAssembly.instantiate(readFileSync("../zig-out/cells/rosy.wasm"), {
+    zeldi: {
+      now: () => BigInt(now),
+      log: assert.fail,
+      kv_commit: assert.fail,
+      kv_del: assert.fail,
+      kv_scan: assert.fail,
+      subscribe: assert.fail,
+      set_alarm: assert.fail,
+      fetch: assert.fail,
+      fetch_read: assert.fail,
+      kv_get(p, n, o, cap) {
+        const key = str(p, n);
+        reads.push(key);
+        const value = kv.get(key);
+        if (value === undefined) return -1n;
+        bytes().write(value, o, cap);
+        return BigInt(Buffer.byteLength(value));
+      },
+      kv_put(p, n, o, m) {
+        kv.set(str(p, n), str(o, m));
+        return 0;
+      },
+    },
+  });
+  const cell = instance.exports;
+  for (const [i, member] of [owner, owner, other, other, owner].entries()) {
+    kv.set("union", JSON.stringify([member]));
+    const lines = [other, owner].map((did) => JSON.stringify({
+      did, time_us: now * 1000 + i, kind: "commit",
+      commit: { operation: "create", collection: "app.bsky.feed.post", rkey: String(i), record: { text: "test" } },
+    }));
+    const input = Buffer.from(lines.join("\n"));
+    const ptr = cell.alloc(input.length);
+    bytes().set(input, ptr);
+    reads.length = 0;
+    assert.equal(cell.on_events(ptr, input.length, 3), 0);
+    const post = (did) => `post/at://${did}/app.bsky.feed.post/${i}`;
+    assert.deepEqual(reads, ["roster-time", "union", post(member), "cursor"]);
+    for (const did of [owner, other]) assert.equal(kv.has(post(did)), did === member);
+  }
+});

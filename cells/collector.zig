@@ -84,9 +84,10 @@ fn set(raw: Str) !Set {
     for (try decode([]const Str, raw)) |did| try result.put(a, did, {});
     return result;
 }
+var union_cache: @import("authors.zig") = .{ .allocator = std.heap.wasm_allocator };
 pub fn events(chunk: Str, last: bool) !void {
     if (z.now() - try t.num("roster-time") > 720000) return;
-    const allowed = try set(try z.get("union") orelse return);
+    const allowed = try union_cache.get(a, try z.get("union") orelse return);
     var lines = std.mem.splitScalar(u8, chunk, '\n');
     var tail: Str = "";
     while (lines.next()) |line| if (line.len != 0) {

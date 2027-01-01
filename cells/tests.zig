@@ -95,3 +95,7 @@ test "rejecting before URL and hashtag stripping preserves the full filter" {
         try std.testing.expectEqual(expected, try filter.matches(std.testing.allocator, raw));
     }
 }
+
+test {
+    _ = @import("authors.zig");
+}
